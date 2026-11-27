@@ -84,7 +84,7 @@ security-model:
     scan-initial-delay-ms: ${SECURITY_MODEL_DISPATCH_SCAN_INITIAL_DELAY_MS:30000}
     outbox:
       claim-seconds: ${SECURITY_MODEL_DISPATCH_OUTBOX_CLAIM_SECONDS:60}
-      batch-size: ${SECURITY_MODEL_DISPATCH_OUTBOX_BATCH_SIZE:20}
+      batch-size: ${SECURITY_MODEL_DISPATCH_OUTBOX_BATCH_SIZE:5}
       relay-interval-ms: ${SECURITY_MODEL_DISPATCH_OUTBOX_RELAY_INTERVAL_MS:3000}
       max-publish-attempts: ${SECURITY_MODEL_DISPATCH_OUTBOX_MAX_PUBLISH_ATTEMPTS:3}
       confirm-timeout-ms: ${SECURITY_MODEL_DISPATCH_OUTBOX_CONFIRM_TIMEOUT_MS:5000}
@@ -94,6 +94,7 @@ security-model:
       cancel-scan-interval-ms: ${SECURITY_MODEL_DISPATCH_WORKER_CANCEL_SCAN_INTERVAL_MS:2000}
       cancel-lookback-seconds: ${SECURITY_MODEL_DISPATCH_WORKER_CANCEL_LOOKBACK_SECONDS:3600}
       max-retries: ${SECURITY_MODEL_DISPATCH_WORKER_MAX_RETRIES:3}
+      requeue-delay-ms: ${SECURITY_MODEL_DISPATCH_WORKER_REQUEUE_DELAY_MS:1000}
     rabbit:
       exchange: ${SECURITY_MODEL_DISPATCH_RABBIT_EXCHANGE:security-model.dispatch}
       queue: ${SECURITY_MODEL_DISPATCH_RABBIT_QUEUE:security-model.dispatch.worker}

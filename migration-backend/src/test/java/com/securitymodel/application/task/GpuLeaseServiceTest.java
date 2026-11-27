@@ -14,6 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -61,11 +62,18 @@ class GpuLeaseServiceTest {
     }
 
     @Test
-    void releaseQuietlySwallowsDatabaseErrors() {
+    void releaseQuietlyRetriesTheSameTokenUntilItsOwnershipIsSettled() {
         when(mapper.release(eq("default-gpu-0"), eq("token-a"), any()))
-                .thenThrow(new IllegalStateException("db down"));
+                .thenThrow(new IllegalStateException("db down"))
+                .thenThrow(new IllegalStateException("still down"))
+                .thenReturn(0);
 
         assertDoesNotThrow(() -> service.releaseQuietly("token-a"));
+        service.retryPendingReleases();
+        service.retryPendingReleases();
+        service.retryPendingReleases();
+
+        verify(mapper, times(3)).release(eq("default-gpu-0"), eq("token-a"), any());
     }
 
     @Test

@@ -1,9 +1,11 @@
 package com.securitymodel.application.task;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.securitymodel.domain.task.DispatchConsumption;
 import com.securitymodel.domain.task.PreDefenseTask;
 import com.securitymodel.domain.task.TaskDispatchIntent;
 import com.securitymodel.infrastructure.executor.AttemptProcessRegistry;
+import com.securitymodel.infrastructure.observability.DispatchMetrics;
 import com.securitymodel.infrastructure.persistence.mapper.PreDefenseTaskMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -16,6 +18,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -31,10 +34,11 @@ class DispatchMessageHandlerTest {
     private final PreDefenseTaskMapper taskMapper = mock(PreDefenseTaskMapper.class);
     private final AttemptProcessRegistry processRegistry = mock(AttemptProcessRegistry.class);
     private final DispatchTransport transport = mock(DispatchTransport.class);
+    private final DispatchMetrics metrics = mock(DispatchMetrics.class);
 
     private final DispatchMessageHandler handler = new DispatchMessageHandler(policy, outboxService,
             consumptionService, intentService, coordinator, taskMapper, processRegistry, transport,
-            "worker-test", 300, 3);
+            new ObjectMapper(), metrics, "worker-test", 300, 3);
 
     @Test
     void terminalTaskAcksOnlyAfterConsumptionRecordIsTerminal() {
@@ -50,6 +54,51 @@ class DispatchMessageHandlerTest {
 
         assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
         verify(consumptionService).markTerminal(eq("m-1"), eq("token"), eq("success"), anyString(), any());
+    }
+
+    @Test
+    void lateDeliveryUsesArchivedFailureEvenWhenNewAttemptSucceeded() {
+        claimDelivery();
+        PreDefenseTask newer = success();
+        newer.setCurrentRunId("run-2");
+        newer.setCurrentAttempt(2);
+        newer.setExecutionSnapshot("""
+                {"terminalAttempts":{"1":{"runId":"run-1","status":"failed"}}}
+                """);
+        when(taskMapper.selectById(11L)).thenReturn(newer);
+        when(consumptionService.markTerminal(eq("m-1"), eq("token"), eq("failed"),
+                eq("TASK_FAILED"), any())).thenReturn(true);
+
+        assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
+        verify(coordinator, never()).consume(any(), any());
+    }
+
+    @Test
+    void orphanDeliveryWithoutMatchingArchiveCannotBorrowNewAttemptSuccess() {
+        claimDelivery();
+        PreDefenseTask newer = success();
+        newer.setCurrentRunId("run-2");
+        newer.setCurrentAttempt(2);
+        when(taskMapper.selectById(11L)).thenReturn(running(), newer);
+        when(intentService.findByRun(11L, "run-1", 1)).thenReturn(pendingIntent());
+        when(coordinator.consume(any(), any())).thenReturn(TaskDispatchCoordinator.QueueDispatchResult.TERMINAL);
+        when(consumptionService.markTerminal(eq("m-1"), eq("token"), eq("stale"),
+                anyString(), any())).thenReturn(true);
+
+        assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
+        verify(consumptionService, never()).markTerminal(eq("m-1"), eq("token"), eq("success"),
+                anyString(), any());
+    }
+
+    @Test
+    void deliveryAfterCompletionClosesLedgerWithoutCallingExecutor() {
+        claimDelivery();
+        when(taskMapper.selectById(11L)).thenReturn(success());
+        when(consumptionService.markTerminal(eq("m-1"), eq("token"), eq("success"),
+                eq("TASK_SUCCESS"), any())).thenReturn(true);
+
+        assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
+        verify(coordinator, never()).consume(any(), any());
     }
 
     @Test
@@ -132,12 +181,42 @@ class DispatchMessageHandlerTest {
     }
 
     @Test
+    void resultWriteDisconnectAndUnconfirmedRetryKeepOriginalDelivery() {
+        claimDelivery();
+        when(taskMapper.selectById(11L)).thenReturn(running());
+        when(intentService.findByRun(11L, "run-1", 1)).thenReturn(pendingIntent());
+        when(coordinator.consume(any(), any())).thenThrow(new DataAccessResourceFailureException("db down"));
+        doThrow(new IllegalStateException("confirm unavailable")).when(transport)
+                .publishRetryAfter(any(), eq("{}"), eq(1), eq(120));
+
+        assertEquals(DispatchMessageHandler.Action.NO_ACK, handler.handle("{}", 1));
+        verify(consumptionService, never()).markTerminal(anyString(), anyString(), anyString(), anyString(), any());
+        verify(metrics).count(DispatchMetrics.Event.DELAYED_RETRY_FAILED);
+    }
+
+    @Test
+    void exhaustingRetryAfterCancelRecordsCanceledAndLeavesOutboxAlone() {
+        claimDelivery();
+        PreDefenseTask canceled = running();
+        canceled.setStatus("canceled");
+        when(taskMapper.selectById(11L)).thenReturn(running(), canceled);
+        when(intentService.findByRun(11L, "run-1", 1)).thenReturn(pendingIntent());
+        when(coordinator.consume(any(), any())).thenReturn(TaskDispatchCoordinator.QueueDispatchResult.BUSY);
+        when(consumptionService.markTerminal(eq("m-1"), eq("token"), eq("canceled"),
+                eq("TASK_CANCELED"), any())).thenReturn(true);
+
+        assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 3));
+        verify(outboxService, never()).markDeadByMessageId(anyString(), anyString(), any());
+        verify(transport, never()).publishDead(any(), anyString(), anyString());
+    }
+
+    @Test
     void retryExhaustionConvergesTaskAndOutboxBeforeDeadPublish() {
         when(outboxService.readEvent(anyString())).thenReturn(event());
         when(consumptionService.claim(any(), anyString(), anyInt(), any()))
                 .thenReturn(new TaskDispatchConsumptionService.Claim(
                         TaskDispatchConsumptionService.ClaimState.CLAIMED, "token", null));
-        when(taskMapper.selectById(11L)).thenReturn(running());
+        when(taskMapper.selectById(11L)).thenReturn(running(), failed());
         when(intentService.findByRun(11L, "run-1", 1)).thenReturn(pendingIntent());
         when(coordinator.consume(any(), any())).thenReturn(TaskDispatchCoordinator.QueueDispatchResult.BUSY);
         when(consumptionService.markTerminal(eq("m-1"), eq("token"), eq("failed"), anyString(), any()))
@@ -145,7 +224,7 @@ class DispatchMessageHandlerTest {
 
         assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 3));
         var ordered = inOrder(coordinator, outboxService, consumptionService, transport);
-        ordered.verify(coordinator).failAndAbandon(eq(11L), eq("run-1"), eq(1),
+        ordered.verify(coordinator).failAndAbandonWorkerAttempt(eq(11L), eq("run-1"), eq(1),
                 eq("DISPATCH_RETRY_EXHAUSTED_GPU_BUSY"), anyString());
         ordered.verify(outboxService).markDeadByMessageId(eq("m-1"), eq("GPU_BUSY"), any());
         ordered.verify(consumptionService).markTerminal(eq("m-1"), eq("token"), eq("failed"),
@@ -168,7 +247,7 @@ class DispatchMessageHandlerTest {
         assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
 
         var ordered = inOrder(coordinator, consumptionService);
-        ordered.verify(coordinator).failAndAbandon(eq(11L), eq("run-1"), eq(1),
+        ordered.verify(coordinator).failAndAbandonWorkerAttempt(eq(11L), eq("run-1"), eq(1),
                 eq("DISPATCH_UNCERTAIN_RECOVERY"), anyString());
         ordered.verify(consumptionService).markTerminal(eq("m-1"), eq("token"), eq("failed"),
                 anyString(), any());
@@ -206,6 +285,13 @@ class DispatchMessageHandlerTest {
     private DispatchEvent event() {
         return new DispatchEvent(DispatchEvent.SCHEMA_VERSION, "m-1", DispatchEvent.EVENT_TASK_DISPATCH,
                 11L, "run-1", 1, null, 7L, "hash", LocalDateTime.now());
+    }
+
+    private void claimDelivery() {
+        when(outboxService.readEvent(anyString())).thenReturn(event());
+        when(consumptionService.claim(any(), anyString(), anyInt(), any()))
+                .thenReturn(new TaskDispatchConsumptionService.Claim(
+                        TaskDispatchConsumptionService.ClaimState.CLAIMED, "token", null));
     }
 
     private TaskDispatchIntent pendingIntent() {

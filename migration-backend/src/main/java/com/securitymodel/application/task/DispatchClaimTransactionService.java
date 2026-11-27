@@ -2,6 +2,7 @@ package com.securitymodel.application.task;
 
 import com.securitymodel.domain.lease.GpuLease;
 import com.securitymodel.domain.task.TaskDispatchIntent;
+import com.securitymodel.infrastructure.persistence.mapper.PreDefenseTaskMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,11 +21,14 @@ public class DispatchClaimTransactionService {
 
     private final TaskDispatchIntentService intentService;
     private final GpuLeaseService gpuLeaseService;
+    private final PreDefenseTaskMapper taskMapper;
 
     public DispatchClaimTransactionService(TaskDispatchIntentService intentService,
-                                           GpuLeaseService gpuLeaseService) {
+                                           GpuLeaseService gpuLeaseService,
+                                           PreDefenseTaskMapper taskMapper) {
         this.intentService = intentService;
         this.gpuLeaseService = gpuLeaseService;
+        this.taskMapper = taskMapper;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -36,5 +40,13 @@ public class DispatchClaimTransactionService {
         GpuLease lease = gpuLeaseService.acquire(intent.getTaskId(), intent.getRunId(),
                 intent.getAttempt());
         return new ClaimOutcome(true, lease);
+    }
+
+    @Transactional
+    public void failBeforeExecution(Long taskId, String runId, Integer attempt,
+                                    String result, String code, LocalDateTime now) {
+        if (taskMapper.failBeforeExecution(taskId, runId, attempt, result, now) == 1) {
+            intentService.abandon(taskId, runId, attempt, code, now);
+        }
     }
 }

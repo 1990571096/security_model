@@ -50,6 +50,7 @@ public class TaskRuntimeMetrics {
     private final AtomicLong lastRefreshEpoch = new AtomicLong();
     private final Counter recoveryCompleted;
     private final Counter recoveryFailed;
+    private final Timer startWait;
     private final Map<String, Timer> executionTimers = new LinkedHashMap<>();
 
     public TaskRuntimeMetrics(
@@ -104,6 +105,9 @@ public class TaskRuntimeMetrics {
         recoveryFailed = Counter.builder("security_model_recovery_total")
                 .description("Startup dispatch recovery outcomes")
                 .tag("result", "failed")
+                .register(registry);
+        startWait = Timer.builder("security_model_dispatch_start_wait")
+                .description("Elapsed time between start acceptance and actual Python launch")
                 .register(registry);
         for (String outcome : List.of("success", "failed", "canceled", "interrupted", "unknown")) {
             executionTimers.put(outcome, Timer.builder("security_model_task_execution_duration")
@@ -175,5 +179,14 @@ public class TaskRuntimeMetrics {
     public void recordExecution(String outcome, long durationNanos) {
         Timer timer = executionTimers.getOrDefault(outcome, executionTimers.get("unknown"));
         timer.record(Duration.ofNanos(Math.max(0, durationNanos)));
+    }
+
+    public void recordProcessStarted(LocalDateTime acceptedAt) {
+        if (acceptedAt != null) {
+            Duration wait = Duration.between(acceptedAt, LocalDateTime.now());
+            if (!wait.isNegative()) {
+                startWait.record(wait);
+            }
+        }
     }
 }

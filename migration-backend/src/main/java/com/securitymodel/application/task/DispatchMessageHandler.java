@@ -1,9 +1,12 @@
 package com.securitymodel.application.task;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.securitymodel.domain.task.DispatchConsumption;
 import com.securitymodel.domain.task.PreDefenseTask;
 import com.securitymodel.domain.task.TaskDispatchIntent;
 import com.securitymodel.infrastructure.executor.AttemptProcessRegistry;
+import com.securitymodel.infrastructure.observability.DispatchMetrics;
+import com.securitymodel.infrastructure.observability.DispatchMetrics.Event;
 import com.securitymodel.infrastructure.persistence.mapper.PreDefenseTaskMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +40,8 @@ public class DispatchMessageHandler {
     private final PreDefenseTaskMapper taskMapper;
     private final AttemptProcessRegistry processRegistry;
     private final DispatchTransport transport;
+    private final ObjectMapper objectMapper;
+    private final DispatchMetrics metrics;
     private final String workerId;
     private final int claimSeconds;
     private final int maxRetries;
@@ -50,6 +55,8 @@ public class DispatchMessageHandler {
             PreDefenseTaskMapper taskMapper,
             AttemptProcessRegistry processRegistry,
             DispatchTransport transport,
+            ObjectMapper objectMapper,
+            DispatchMetrics metrics,
             @Value("${security-model.dispatch.worker.id:}") String configuredWorkerId,
             @Value("${security-model.dispatch.worker.consumption-claim-seconds:300}") int claimSeconds,
             @Value("${security-model.dispatch.worker.max-retries:3}") int maxRetries) {
@@ -61,6 +68,8 @@ public class DispatchMessageHandler {
         this.taskMapper = taskMapper;
         this.processRegistry = processRegistry;
         this.transport = transport;
+        this.objectMapper = objectMapper;
+        this.metrics = metrics;
         this.workerId = configuredWorkerId == null || configuredWorkerId.isBlank()
                 ? "worker-" + UUID.randomUUID() : configuredWorkerId;
         this.claimSeconds = claimSeconds;
@@ -88,6 +97,7 @@ public class DispatchMessageHandler {
             // and do not start a second Python. The original delivery still owns completion.
             log.info("本地执行仍持有 attempt，重复投递直接 ACK: messageId={}, taskId={}, runId={}, attempt={}",
                     event.messageId(), event.taskId(), event.runId(), event.attempt());
+            metrics.count(Event.DUPLICATE);
             return Action.ACK;
         }
         TaskDispatchConsumptionService.Claim claim;
@@ -101,6 +111,7 @@ public class DispatchMessageHandler {
             return retryBrokerOnly(event, payloadJson, retryCount, "WORKER_DB_ERROR");
         }
         if (claim.state() == TaskDispatchConsumptionService.ClaimState.DUPLICATE) {
+            metrics.count(Event.DUPLICATE);
             return Action.ACK;
         }
         if (claim.state() == TaskDispatchConsumptionService.ClaimState.IN_PROGRESS) {
@@ -108,14 +119,8 @@ public class DispatchMessageHandler {
             // inserting it, ACK would swallow the dispatch until task timeout. Publish a
             // delayed copy (same business messageId) and ACK the old delivery only after it
             // is confirmed; after claim expiry the retry can reclaim and execute.
-            try {
-                transport.publishRetryAfter(event, payloadJson, retryCount, 120);
-                return Action.ACK;
-            } catch (RuntimeException exception) {
-                log.warn("处理中消息延迟重投失败，保留原消息: messageId={}, reason={}",
-                        event.messageId(), exception.getMessage());
-                return Action.NO_ACK;
-            }
+            return publishDelayed(event, "CLAIM_IN_PROGRESS",
+                    () -> transport.publishRetryAfter(event, payloadJson, retryCount, 120));
         }
         try {
             return process(event, payloadJson, retryCount, claim.claimToken());
@@ -133,11 +138,9 @@ public class DispatchMessageHandler {
     private Action process(DispatchEvent event, String payloadJson, int retryCount,
                            String claimToken) {
         PreDefenseTask task = taskMapper.selectById(event.taskId());
-        if (task == null || !"running".equals(task.getStatus())
-                || !event.runId().equals(task.getCurrentRunId())
-                || !event.attempt().equals(task.getCurrentAttempt())) {
-            return terminal(event, claimToken, DispatchConsumption.OUTCOME_STALE,
-                    "DISPATCH_STALE_IDENTITY");
+        if (!AttemptTerminalState.matches(task, event.runId(), event.attempt())
+                || !"running".equals(task.getStatus())) {
+            return settle(event, claimToken, task, "DISPATCH_STALE_IDENTITY");
         }
         if (processRegistry.isLocallyAccepted(event.taskId(), event.runId(), event.attempt())) {
             // Narrow race: the executor started between the pre-claim check and the claim.
@@ -151,22 +154,19 @@ public class DispatchMessageHandler {
             return terminal(event, claimToken, DispatchConsumption.OUTCOME_STALE,
                     "DISPATCH_INTENT_MISSING");
         }
-        if (TaskDispatchIntent.SUBMITTED.equals(intent.getStatus())
+        if (TaskDispatchIntent.SUBMITTING.equals(intent.getStatus())
+                || TaskDispatchIntent.SUBMITTED.equals(intent.getStatus())
                 || TaskDispatchIntent.ABANDONED.equals(intent.getStatus())) {
-            // No local executor owns this attempt and the dispatch is already past PENDING.
-            // A redelivery cannot prove the Python result, so converge the task explicitly
-            // instead of leaving it running forever behind a duplicate ledger row.
-            dispatchCoordinator.failAndAbandon(event.taskId(), event.runId(), event.attempt(),
-                    "DISPATCH_UNCERTAIN_RECOVERY",
-                    "消费重投时无本地执行归属，无法确认执行结果，按失败收敛并请用户重试");
-            return terminalFromTask(event, claimToken);
-        }
-        if (TaskDispatchIntent.SUBMITTING.equals(intent.getStatus())) {
             if (processRegistry.isLocallyAccepted(event.taskId(), event.runId(), event.attempt())) {
                 return deferLocalAccepted(event, payloadJson, retryCount, claimToken);
             }
-            return terminal(event, claimToken, DispatchConsumption.OUTCOME_UNCERTAIN,
-                    "DISPATCH_UNCERTAIN_RECOVERY");
+            // No local executor owns this attempt and the dispatch is already past PENDING.
+            // A redelivery cannot prove the Python result, so converge the task explicitly
+            // instead of leaving it running forever behind a duplicate ledger row.
+            dispatchCoordinator.failAndAbandonWorkerAttempt(event.taskId(), event.runId(), event.attempt(),
+                    "DISPATCH_UNCERTAIN_RECOVERY",
+                    "消费重投时无本地执行归属，无法确认执行结果，按失败收敛并请用户重试");
+            return settle(event, claimToken, taskMapper.selectById(event.taskId()), "DISPATCH_UNCERTAIN_RECOVERY");
         }
         if (!TaskDispatchIntent.PENDING.equals(intent.getStatus())) {
             return terminal(event, claimToken, DispatchConsumption.OUTCOME_STALE,
@@ -175,33 +175,27 @@ public class DispatchMessageHandler {
         TaskDispatchCoordinator.QueueDispatchResult result = dispatchCoordinator.consume(intent, task);
         switch (result) {
             case TERMINAL:
-                return terminalFromTask(event, claimToken);
+                return settle(event, claimToken, taskMapper.selectById(event.taskId()), "DISPATCH_UNCERTAIN");
             case BUSY:
                 return retry(event, payloadJson, retryCount, claimToken, "GPU_BUSY");
             case STALE:
-                return terminal(event, claimToken, DispatchConsumption.OUTCOME_STALE,
-                        "DISPATCH_STALE");
+                return settle(event, claimToken, taskMapper.selectById(event.taskId()), "DISPATCH_STALE");
             case UNCERTAIN:
             default:
                 // Do not redeliver: a redelivery could start a second Python process.
-                return terminal(event, claimToken, DispatchConsumption.OUTCOME_UNCERTAIN,
-                        "DISPATCH_UNCERTAIN");
+                return settle(event, claimToken, taskMapper.selectById(event.taskId()), "DISPATCH_UNCERTAIN");
         }
     }
 
-    private Action terminalFromTask(DispatchEvent event, String claimToken) {
-        PreDefenseTask task = taskMapper.selectById(event.taskId());
-        if (task == null) {
-            return terminal(event, claimToken, DispatchConsumption.OUTCOME_UNCERTAIN,
-                    "DISPATCH_TASK_MISSING");
+    private Action settle(DispatchEvent event, String claimToken, PreDefenseTask task, String fallbackCode) {
+        String status = AttemptTerminalState.resolve(task, event.runId(), event.attempt(), objectMapper);
+        if (status != null) {
+            return terminal(event, claimToken, status, "TASK_" + status.toUpperCase(java.util.Locale.ROOT));
         }
-        String outcome = switch (task.getStatus()) {
-            case "success" -> DispatchConsumption.OUTCOME_SUCCESS;
-            case "failed" -> DispatchConsumption.OUTCOME_FAILED;
-            case "canceled" -> DispatchConsumption.OUTCOME_CANCELED;
-            default -> DispatchConsumption.OUTCOME_UNCERTAIN;
-        };
-        return terminal(event, claimToken, outcome, "TASK_" + task.getStatus().toUpperCase());
+        String outcome = fallbackCode.startsWith("DISPATCH_STALE")
+                || !AttemptTerminalState.matches(task, event.runId(), event.attempt())
+                ? DispatchConsumption.OUTCOME_STALE : DispatchConsumption.OUTCOME_UNCERTAIN;
+        return terminal(event, claimToken, outcome, fallbackCode);
     }
 
     private Action terminal(DispatchEvent event, String claimToken, String outcome, String code) {
@@ -225,14 +219,8 @@ public class DispatchMessageHandler {
         if (!released) {
             return Action.ACK;
         }
-        try {
-            transport.publishRetryAfter(event, payloadJson, retryCount, 120);
-            return Action.ACK;
-        } catch (RuntimeException exception) {
-            log.warn("本地执行中消息延迟重投失败，保留原消息: messageId={}, reason={}",
-                    event.messageId(), exception.getMessage());
-            return Action.NO_ACK;
-        }
+        return publishDelayed(event, "DISPATCH_ALREADY_RUNNING_LOCAL",
+                () -> transport.publishRetryAfter(event, payloadJson, retryCount, 120));
     }
 
     private Action retry(DispatchEvent event, String payloadJson, int retryCount,
@@ -242,15 +230,18 @@ public class DispatchMessageHandler {
                 // Converge the task and its dispatch intent first. The consumption ledger
                 // stays non-terminal until both writes succeed, so a DB failure can retry
                 // instead of producing "message in DLQ, task still running".
-                dispatchCoordinator.failAndAbandon(event.taskId(), event.runId(), event.attempt(),
+                dispatchCoordinator.failAndAbandonWorkerAttempt(event.taskId(), event.runId(), event.attempt(),
                         "DISPATCH_RETRY_EXHAUSTED_" + code,
                         "Worker 消费重试耗尽: " + code);
+                PreDefenseTask task = taskMapper.selectById(event.taskId());
+                String status = AttemptTerminalState.resolve(task, event.runId(), event.attempt(), objectMapper);
+                if (!"failed".equals(status)) {
+                    return settle(event, claimToken, task, "DISPATCH_STALE");
+                }
                 outboxService.markDeadByMessageId(event.messageId(), code, LocalDateTime.now());
-                boolean terminal = consumptionService.markTerminal(event.messageId(), claimToken,
-                        DispatchConsumption.OUTCOME_FAILED,
-                        "DISPATCH_RETRY_EXHAUSTED_" + code, LocalDateTime.now());
-                if (!terminal) {
-                    return Action.NO_ACK;
+                Action settlement = settle(event, claimToken, task, "DISPATCH_STALE");
+                if (settlement != Action.ACK) {
+                    return settlement;
                 }
                 try {
                     transport.publishDead(event, payloadJson, code);
@@ -281,24 +272,25 @@ public class DispatchMessageHandler {
             // ACK the stale delivery instead of hot-looping it.
             return Action.ACK;
         }
-        try {
-            transport.publishRetry(event, payloadJson, retryCount + 1);
-            return Action.ACK;
-        } catch (RuntimeException exception) {
-            log.warn("重试消息发布失败，保留未确认消息: messageId={}, reason={}",
-                    event.messageId(), exception.getMessage());
-            return Action.NO_ACK;
-        }
+        return publishDelayed(event, code,
+                () -> transport.publishRetry(event, payloadJson, retryCount + 1));
     }
 
     private Action retryBrokerOnly(DispatchEvent event, String payloadJson, int retryCount,
                                    String code) {
+        return publishDelayed(event, code,
+                () -> transport.publishRetryAfter(event, payloadJson, retryCount, 120));
+    }
+
+    private Action publishDelayed(DispatchEvent event, String code, Runnable publish) {
         try {
-            transport.publishRetryAfter(event, payloadJson, retryCount, 120);
+            publish.run();
+            metrics.count(Event.DELAYED_RETRY);
             return Action.ACK;
         } catch (RuntimeException exception) {
-            log.warn("数据库故障延迟重投失败，保留原消息: messageId={}, reason={}",
-                    event.messageId(), exception.getMessage());
+            metrics.count(Event.DELAYED_RETRY_FAILED);
+            log.warn("延迟重投失败，保留原消息: messageId={}, code={}, reason={}",
+                    event.messageId(), code, exception.getMessage());
             return Action.NO_ACK;
         }
     }

@@ -13,6 +13,7 @@ import com.securitymodel.infrastructure.persistence.mapper.DatasetMapper;
 import com.securitymodel.infrastructure.persistence.mapper.AlgorithmMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -53,7 +54,7 @@ public class TaskDispatchCoordinator {
                                    ObjectMapper objectMapper) {
         this(intentService, executor, processRegistry, gpuLeaseService, fingerprintService,
                 taskMapper, userMapper, datasetMapper, algorithmMapper, objectMapper,
-                new DispatchClaimTransactionService(intentService, gpuLeaseService));
+                new DispatchClaimTransactionService(intentService, gpuLeaseService, taskMapper));
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -99,7 +100,7 @@ public class TaskDispatchCoordinator {
             // fixed by redelivery, so converge the attempt and release this run's lease
             // instead of claiming a slot that no process can ever use.
             gpuLeaseService.releaseByRun(intent.getTaskId(), intent.getRunId());
-            failAndAbandon(intent.getTaskId(), intent.getRunId(), intent.getAttempt(),
+            failAndAbandonWorkerAttempt(intent.getTaskId(), intent.getRunId(), intent.getAttempt(),
                     "EXECUTOR_NOT_CONFIGURED",
                     "Worker 执行器配置无效，请检查 Python 脚本、解释器和工作目录");
             return QueueDispatchResult.TERMINAL;
@@ -112,12 +113,12 @@ public class TaskDispatchCoordinator {
             ObjectNode runtime = fingerprintService.buildRuntimeSnapshot(request);
             String runtimeHash = fingerprintService.sha256(runtime.toString());
             if (intent.getRuntimeHash() != null && !intent.getRuntimeHash().equals(runtimeHash)) {
-                failAndAbandon(intent.getTaskId(), intent.getRunId(), intent.getAttempt(),
+                failAndAbandonWorkerAttempt(intent.getTaskId(), intent.getRunId(), intent.getAttempt(),
                         "DISPATCH_SNAPSHOT_CHANGED", "数据或算法指纹已变化，拒绝消费");
                 return QueueDispatchResult.STALE;
             }
         } catch (TaskCommandException exception) {
-            failAndAbandon(intent.getTaskId(), intent.getRunId(), intent.getAttempt(),
+            failAndAbandonWorkerAttempt(intent.getTaskId(), intent.getRunId(), intent.getAttempt(),
                     "DISPATCH_SNAPSHOT_INVALID", exception.getMessage());
             return QueueDispatchResult.STALE;
         }
@@ -140,15 +141,19 @@ public class TaskDispatchCoordinator {
         request.setGpuSlotId(lease.getSlotId());
         request.setGpuFencingToken(lease.getFencingToken());
         PreDefenseTask afterLease = taskMapper.selectById(intent.getTaskId());
-        if (afterLease == null || !"running".equals(afterLease.getStatus())) {
+        if (!AttemptTerminalState.matches(afterLease, intent.getRunId(), intent.getAttempt())
+                || !"running".equals(afterLease.getStatus())) {
             gpuLeaseService.releaseByRun(intent.getTaskId(), intent.getRunId());
             intentService.abandon(intent.getTaskId(), intent.getRunId(), intent.getAttempt(),
                     "TASK_CANCELED", LocalDateTime.now());
             return QueueDispatchResult.TERMINAL;
         }
         try {
+            request.setAcceptedAt(afterLease.getStartTime());
             processRegistry.markAccepted(intent.getTaskId(), intent.getRunId(), intent.getAttempt());
             executor.executeAndWait(request);
+        } catch (DataAccessException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
             // The process may already have started; never roll back or re-run blindly.
             log.warn("Worker 执行结果不确定: taskId={}, runId={}, reason={}",
@@ -163,12 +168,15 @@ public class TaskDispatchCoordinator {
                     intent.getTaskId(), intent.getRunId(), exception.getMessage());
         }
         PreDefenseTask finished = taskMapper.selectById(intent.getTaskId());
-        return finished != null && isTerminal(finished.getStatus())
+        return AttemptTerminalState.resolve(finished, intent.getRunId(), intent.getAttempt(),
+                objectMapper) != null
                 ? QueueDispatchResult.TERMINAL : QueueDispatchResult.UNCERTAIN;
     }
 
-    private boolean isTerminal(String status) {
-        return "success".equals(status) || "failed".equals(status) || "canceled".equals(status);
+    public void failAndAbandonWorkerAttempt(Long taskId, String runId, Integer attempt,
+                                            String errorCode, String reason) {
+        claimTransactionService.failBeforeExecution(taskId, runId, attempt,
+                failureResult(taskId, runId, attempt, errorCode, reason), errorCode, LocalDateTime.now());
     }
 
     /** Runs after the launch transaction commits; never throws into the caller's thread. */
@@ -301,6 +309,7 @@ public class TaskDispatchCoordinator {
             request.setGpuLeaseToken(lease.getLeaseToken());
             request.setGpuSlotId(lease.getSlotId());
             request.setGpuFencingToken(lease.getFencingToken());
+            request.setAcceptedAt(task.getStartTime());
             processRegistry.markAccepted(intent.getTaskId(), intent.getRunId(), intent.getAttempt());
             executor.runPreDefense(request);
         } catch (RuntimeException exception) {

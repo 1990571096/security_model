@@ -531,7 +531,8 @@ public class PreDefenseTaskCommandService {
             request = buildExecutionRequest(task, runId, attempt, lease, approvedPlan);
             ObjectNode quota = taskExecutionQuotaPolicy.validateAndBuildSnapshot(task);
             LocalDateTime startTime = LocalDateTime.now();
-            String snapshot = appendExecutionSnapshot(task.getExecutionSnapshot(), request, startTime, quota, lease);
+            request.setAcceptedAt(startTime);
+            String snapshot = appendExecutionSnapshot(task, request, startTime, quota, lease);
             int claimed = taskMapper.claimForExecution(
                     task.getTaskId(), request.getRunId(), request.getAttempt(), startTime, snapshot);
             if (claimed != 1) {
@@ -607,22 +608,33 @@ public class PreDefenseTaskCommandService {
     }
 
     private String appendExecutionSnapshot(
-            String existingSnapshot,
+            PreDefenseTask task,
             DefenseTaskRequest request,
             LocalDateTime startTime,
             ObjectNode quota,
             GpuLease lease) {
         ObjectNode snapshot = objectMapper.createObjectNode();
         ArrayNode attempts = objectMapper.createArrayNode();
+        ObjectNode terminalAttempts = snapshot.putObject(AttemptTerminalState.SNAPSHOT_FIELD);
+        String existingSnapshot = task.getExecutionSnapshot();
         if (existingSnapshot != null && !existingSnapshot.isBlank()) {
             try {
                 var previous = objectMapper.readTree(existingSnapshot);
                 if (previous.has("attempts") && previous.get("attempts").isArray()) {
                     previous.get("attempts").forEach(attempts::add);
                 }
+                if (previous.path(AttemptTerminalState.SNAPSHOT_FIELD) instanceof ObjectNode history) {
+                    terminalAttempts.setAll(history);
+                }
             } catch (Exception ignored) {
                 // Broken historical snapshot should not block a fresh run.
             }
+        }
+        if ("failed".equals(task.getStatus()) && task.getCurrentRunId() != null
+                && task.getCurrentAttempt() != null) {
+            ObjectNode previous = terminalAttempts.putObject(task.getCurrentAttempt().toString());
+            previous.put("runId", task.getCurrentRunId());
+            previous.put("status", task.getStatus());
         }
         ObjectNode attempt = objectMapper.createObjectNode();
         attempt.put("attempt", request.getAttempt());

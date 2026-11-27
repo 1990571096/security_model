@@ -139,6 +139,22 @@ public interface PreDefenseTaskMapper extends BaseMapper<PreDefenseTask> {
 
     @Update("""
             UPDATE sys_pre_defense
+            SET cleaning_result = #{result}, status = #{status}, progress = #{progress},
+                end_time = #{endTime}, update_time = NOW()
+            WHERE task_id = #{taskId} AND current_run_id = #{runId}
+              AND current_attempt = #{attempt} AND status = 'running'
+            """)
+    int finishWithResultForAttempt(
+            @Param("taskId") Long taskId,
+            @Param("runId") String runId,
+            @Param("attempt") Integer attempt,
+            @Param("result") String result,
+            @Param("status") String status,
+            @Param("progress") int progress,
+            @Param("endTime") LocalDateTime endTime);
+
+    @Update("""
+            UPDATE sys_pre_defense
             SET status = 'canceled',
                 cleaning_result = #{cleaningResult},
                 end_time = #{endTime},

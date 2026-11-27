@@ -5,6 +5,8 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDateTime;
+
 @Data
 @Builder
 @NoArgsConstructor
@@ -13,6 +15,8 @@ public class DefenseTaskRequest {
     private Long taskId;
     private Integer attempt;
     private String runId;
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private LocalDateTime acceptedAt;
     private String taskName;
     private String stage;
     private String description;

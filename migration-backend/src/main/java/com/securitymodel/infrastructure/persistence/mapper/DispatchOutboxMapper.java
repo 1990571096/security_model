@@ -47,6 +47,17 @@ public interface DispatchOutboxMapper extends BaseMapper<DispatchOutbox> {
 
     @Update("""
             UPDATE sys_dispatch_outbox
+            SET claim_until = #{claimUntil}
+            WHERE outbox_id = #{outboxId} AND status = 'publishing'
+              AND claim_token = #{claimToken} AND claim_until > #{now}
+            """)
+    int renewPublishing(@Param("outboxId") Long outboxId,
+                        @Param("claimToken") String claimToken,
+                        @Param("claimUntil") LocalDateTime claimUntil,
+                        @Param("now") LocalDateTime now);
+
+    @Update("""
+            UPDATE sys_dispatch_outbox
             SET status = 'published', published_at = #{now}, updated_at = #{now},
                 claim_owner = NULL, claim_until = NULL, claim_token = NULL, last_error = NULL
             WHERE outbox_id = #{outboxId} AND status = 'publishing' AND claim_token = #{claimToken}

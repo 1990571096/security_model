@@ -96,6 +96,11 @@ public class TaskOutboxService {
         return mapper.reclaimExpired(now);
     }
 
+    public boolean renewClaim(DispatchOutbox outbox, LocalDateTime now, int claimSeconds) {
+        return mapper.renewPublishing(outbox.getOutboxId(), outbox.getClaimToken(),
+                now.plusSeconds(claimSeconds), now) == 1;
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public boolean markPublished(DispatchOutbox outbox, LocalDateTime now) {
         return mapper.markPublished(outbox.getOutboxId(), outbox.getClaimToken(), now) == 1;

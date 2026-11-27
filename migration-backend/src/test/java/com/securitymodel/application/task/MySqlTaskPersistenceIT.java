@@ -438,45 +438,58 @@ class MySqlTaskPersistenceIT {
     }
 
     @Test
-    void lateOldRunResultAndFinishNeverOverwriteCurrentAttempt() {
+    void lateOldRunResultAndFinishNeverOverwriteCurrentAttempt() throws Exception {
         long taskId = insertTask("running", "run-new");
         LocalDateTime now = LocalDateTime.now();
 
         assertEquals(0, taskMapper.updateResultForRun(
                 taskId, "run-old", null, "{\"status\":\"success\",\"artifacts\":{}}"),
                 "a late result from the old run must be ignored");
-        assertEquals(0, taskMapper.finishForRun(
-                taskId, "run-old", "success", 100, now),
+        String successResult = "{\"status\":\"success\",\"artifacts\":{}}";
+        assertEquals(0, taskMapper.finishWithResultForAttempt(
+                taskId, "run-old", 1, successResult, "success", 100, now),
                 "a late finish from the old run must be ignored");
+        assertEquals(0, taskMapper.finishWithResultForAttempt(
+                taskId, "run-new", 2, successResult, "success", 100, now),
+                "an incorrect attempt must be ignored even when the run ID matches");
 
         PreDefenseTask stillRunning = taskMapper.selectById(taskId);
         assertEquals("running", stillRunning.getStatus());
         assertEquals("run-new", stillRunning.getCurrentRunId());
         assertNull(stillRunning.getCleaningResult());
 
-        assertEquals(1, taskMapper.updateResultForRun(
-                taskId, "run-new", null, "{\"status\":\"success\",\"artifacts\":{}}"));
-        assertEquals(1, taskMapper.finishForRun(taskId, "run-new", "success", 100, now));
-        assertEquals("success", taskMapper.selectById(taskId).getStatus());
+        assertEquals(1, taskMapper.finishWithResultForAttempt(
+                taskId, "run-new", 1, successResult, "success", 100, now));
+        PreDefenseTask completed = taskMapper.selectById(taskId);
+        assertEquals("success", completed.getStatus());
+        assertEquals(100, completed.getProgress());
+        assertEquals("success", new ObjectMapper().readTree(completed.getCleaningResult())
+                .path("status").asText());
     }
 
     @Test
-    void cancelAndInstantFinishCannotBothTerminalizeTheSameRun() {
+    void cancelAndInstantFinishCannotBothTerminalizeTheSameRun() throws Exception {
         long canceledFirst = insertTask("running", "run-cancel-first");
         long finishedFirst = insertTask("running", "run-finish-first");
         LocalDateTime now = LocalDateTime.now();
 
         assertEquals(1, taskMapper.cancelForRun(canceledFirst, "run-cancel-first",
                 "{\"status\":\"canceled\"}", now));
-        assertEquals(0, taskMapper.finishForRun(canceledFirst, "run-cancel-first",
-                "success", 100, now));
+        String successResult = "{\"status\":\"success\"}";
+        assertEquals(0, taskMapper.finishWithResultForAttempt(canceledFirst, "run-cancel-first",
+                1, successResult, "success", 100, now));
         assertEquals("canceled", taskMapper.selectById(canceledFirst).getStatus());
+        ObjectMapper objectMapper = new ObjectMapper();
+        assertEquals("canceled", objectMapper.readTree(taskMapper.selectById(canceledFirst)
+                .getCleaningResult()).path("status").asText());
 
-        assertEquals(1, taskMapper.finishForRun(finishedFirst, "run-finish-first",
-                "success", 100, now));
+        assertEquals(1, taskMapper.finishWithResultForAttempt(finishedFirst, "run-finish-first",
+                1, successResult, "success", 100, now));
         assertEquals(0, taskMapper.cancelForRun(finishedFirst, "run-finish-first",
                 "{\"status\":\"canceled\"}", now));
         assertEquals("success", taskMapper.selectById(finishedFirst).getStatus());
+        assertEquals("success", objectMapper.readTree(taskMapper.selectById(finishedFirst)
+                .getCleaningResult()).path("status").asText());
     }
 
     @Test
