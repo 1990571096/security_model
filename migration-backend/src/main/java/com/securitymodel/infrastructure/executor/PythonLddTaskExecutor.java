@@ -10,6 +10,7 @@ import com.securitymodel.infrastructure.persistence.mapper.PreDefenseTaskMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -131,9 +132,12 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
             updateProgress(request, 10);
             String result = invoke(request, context);
             String status = validateResult(result, request);
-            persistResult(request, result);
-            finish(request, status, "success".equals(status) ? 100 : 0);
-            metricOutcome = "success".equals(status) ? "success" : "failed";
+            metricOutcome = finish(request, status, result) ? status : "unknown";
+        } catch (DataAccessException exception) {
+            // The DB may have committed before disconnecting. Let recovery read the
+            // durable state rather than replacing a valid result with a failure.
+            metricOutcome = "unknown";
+            throw exception;
         } catch (CanceledException exception) {
             metricOutcome = "canceled";
             log.info("LDD task canceled: taskId={}, runId={}", request.getTaskId(), request.getRunId());
@@ -246,6 +250,7 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         Process process = builder.start();
         context.processStarted = true;
         activeProcesses.put(request.getRunId(), process);
+        runtimeMetrics.recordProcessStarted(request.getAcceptedAt());
         try {
             processRegistry.record(context.taskDir, process);
         } catch (IOException | RuntimeException exception) {
@@ -319,12 +324,6 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         }
     }
 
-    private void persistResult(DefenseTaskRequest request, String result) {
-        if (taskMapper.updateResultForRun(request.getTaskId(), request.getRunId(), null, result) == 0) {
-            log.warn("Ignore stale LDD result: taskId={}, runId={}", request.getTaskId(), request.getRunId());
-        }
-    }
-
     private void updateProgress(DefenseTaskRequest request, int progress) {
         taskMapper.updateRunningProgress(request.getTaskId(), request.getRunId(), progress);
     }
@@ -350,9 +349,10 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         }
     }
 
-    private void finish(DefenseTaskRequest request, String status, int progress) {
-        taskMapper.finishForRun(request.getTaskId(), request.getRunId(), status, progress,
-                java.time.LocalDateTime.now());
+    private boolean finish(DefenseTaskRequest request, String status, String result) {
+        return taskMapper.finishWithResultForAttempt(request.getTaskId(), request.getRunId(),
+                request.getAttempt(), result, status, "success".equals(status) ? 100 : 0,
+                java.time.LocalDateTime.now()) == 1;
     }
 
     private void fail(DefenseTaskRequest request, ExecutionContext context, String startedAt,
@@ -373,10 +373,7 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         result.put("started_at", startedAt);
         result.put("finished_at", OffsetDateTime.now().toString());
         result.set("artifacts", artifacts(context));
-        taskMapper.updateResultForRun(request.getTaskId(), request.getRunId(), null,
-                result.toString());
-        taskMapper.finishForRun(request.getTaskId(), request.getRunId(), "failed", 0,
-                java.time.LocalDateTime.now());
+        finish(request, "failed", result.toString());
     }
 
     private ObjectNode artifacts(ExecutionContext context) {

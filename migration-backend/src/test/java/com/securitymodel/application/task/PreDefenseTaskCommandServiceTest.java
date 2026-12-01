@@ -106,6 +106,8 @@ class PreDefenseTaskCommandServiceTest {
                         .add(objectMapper.readTree(priorAttempt)))
                 .toString();
         PreDefenseTask failed = task(31L, "failed", existingSnapshot);
+        failed.setCurrentRunId("previous-run");
+        failed.setCurrentAttempt(1);
         PreDefenseTask pending = task(31L, "pending", existingSnapshot);
 
         when(taskAccessGuard.requireOwned(31L)).thenReturn(failed, pending);
@@ -119,6 +121,8 @@ class PreDefenseTaskCommandServiceTest {
         verify(taskMapper).claimForExecution(
                 eq(31L), any(), eq(2), any(), snapshotCaptor.capture());
         JsonNode attempts = objectMapper.readTree(snapshotCaptor.getValue()).path("attempts");
+        pending.setExecutionSnapshot(snapshotCaptor.getValue());
+        assertEquals("failed", AttemptTerminalState.resolve(pending, "previous-run", 1, objectMapper));
         assertEquals(2, attempts.size());
         assertEquals("previous-run", attempts.get(0).path("runId").asText());
         assertEquals("previous-hash", attempts.get(0).path("snapshotHash").asText());

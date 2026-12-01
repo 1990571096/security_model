@@ -122,7 +122,9 @@ class DispatchConfigBoundaryIT {
         DispatchMessageHandler handler = new DispatchMessageHandler(
                 new DispatchRuntimePolicy("rabbit", "worker"), outboxService, consumptionService,
                 intentService, dispatchCoordinator, taskMapper, processRegistry,
-                mock(DispatchTransport.class), "config-boundary-worker", 300, 3);
+                mock(DispatchTransport.class), objectMapper,
+                mock(com.securitymodel.infrastructure.observability.DispatchMetrics.class),
+                "config-boundary-worker", 300, 3);
 
         assertEquals(DispatchMessageHandler.Action.ACK, handler.handle(payload(event), 0));
         assertTaskFailedWith(WORKER_TASK_ID, "EXECUTOR_NOT_CONFIGURED");

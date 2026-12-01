@@ -258,6 +258,8 @@ class TaskDispatchCoordinatorTest {
     void unconfiguredWorkerFailsBeforeClaimingALease() {
         TaskDispatchIntent intent = intent();
         when(executor.isConfigured()).thenReturn(false);
+        when(taskMapper.failBeforeExecution(eq(1L), eq("run-1"), eq(1), any(), any()))
+                .thenReturn(1);
 
         org.junit.jupiter.api.Assertions.assertEquals(
                 TaskDispatchCoordinator.QueueDispatchResult.TERMINAL,

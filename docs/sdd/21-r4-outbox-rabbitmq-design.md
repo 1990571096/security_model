@@ -14,9 +14,37 @@
 
 Worker 利用消息消费账本与条件更新检查重复投递、过期轮次和所有者。`DispatchClaimTransactionService` 将意图领取与 GPU 租约申请放在一个短事务中。运行与结果落库完成后按账本处理 ACK。可重试的暂态故障通过延迟消息处理，交接确认后再 ACK 原消息。耗尽重试时先收敛对应业务状态，再处理死信。[DispatchMessageHandler](../../migration-backend/src/main/java/com/securitymodel/application/task/DispatchMessageHandler.java)
 
+### 结果与消费账本
+
+执行器使用 `taskId/runId/attempt/status=running` 条件在同一条 SQL 中提交结果、终态、进度和结束时间。取消先落库时，迟到结果不能改写终态。任务与消费账本分次提交。若任务已完成但账本未写完，重投按对应轮次已落库的终态结算。用户开启新一轮时，快照保留上一轮的 `runId/status`。旧任务缺少轮次历史时，无法确认的旧投递记为 `stale`。若结果未落库、派发已进入提交阶段且没有本地执行归属，Worker 在一个事务中收敛失败任务与派发意图。用户可以显式重试，生成新轮次。
+
+### 背压与观测
+
+- Outbox 每批默认领取 5 条。逐条发布前校验并续期 `claim_token`。Broker 确认后如果数据库更新失败，结束本轮，剩余领取等待过期后恢复。确认超时后仍可能重复投递，Worker 按消费账本和任务轮次处理。
+- Worker 的延迟交换发布成功后 ACK 原消息。发布失败时默认等待 1 秒再 NACK 重入队列，`SECURITY_MODEL_DISPATCH_WORKER_REQUEUE_DELAY_MS` 限制在 100 至 10000 毫秒。消费预取量为 1，等待期间暂停该消费者继续取消息。
+- 管理员可从 `GET /api/observability/dispatch` 查看 Outbox 各状态、已到期可发布积压和最老未发布记录等待秒数。`/actuator/metrics/security_model_dispatch_publish_duration` 记录确认成功或失败的发布耗时，`security_model_dispatch_start_wait` 记录接受启动到 Python 进程启动的耗时，`security_model_dispatch_events` 按低基数 `event` 标签计数过期领取、重复投递和重投。API 和 Worker 的指标分别读取，计数随进程重启重置。
+
 ### 切换模式
 
 切换模式前停止旧模式进程，核对运行中任务、租约及未归结派发。读同一个任务的结果时，两种模式使用同样的报告和日志接口。[单机运行说明](../../README.md) · [可选组件课程](../learning/05-extensions-and-tests.md)
+
+### 可靠性演练
+
+1. 使用独立 MySQL schema 和 RabbitMQ vhost。API 与 Worker 运行同一版本的 jar，按角色分别启动。Worker 使用 [Python 协议桩](../../scripts/r4/r4_python_stub.py)，设置 `R4_PYTHON_MODE=sleep`、`R4_PYTHON_SLEEP_SECONDS=7`，将 `R4_PYTHON_MARKER` 指向隔离工作目录。使用本地 CSV 夹具注册可用数据集。
+2. 让 API 的 AMQP 连接经过 [确认延迟代理](../../scripts/r4/r4_amqp_confirm_delay_proxy.py) `--delay 2`，保留默认 5 秒确认超时。仅在演练配置中将系统及每用户运行限额提到 8。连续创建并启动 6 个任务，轮询派发摘要，读取 API 发布耗时和 Worker 启动等待指标。核对任务和对应账本均为 `success`，且每条任务只有一条 Python 启动记录。
+3. 让 Worker 的 MySQL 连接经过 [TCP 代理](../../scripts/r4/r4_mysql_proxy.py)，API 直连。让 Worker 的 AMQP 连接经过另一确认延迟代理 `--delay 7`，保留默认 5 秒确认超时。启动新任务，看到 Python 启动记录后断开 MySQL 代理，保持数据库本体运行。观察 Python 退出后的任务和账本状态、延迟重投超时及重入队列计数。
+4. 恢复 MySQL 代理，保持 Worker 进程运行。允许等待延迟副本回流。检查任务和对应消费账本终态一致、派发意图已收敛、Python 只有一次启动记录且租约已释放。长时间网络故障和多主机拓扑单独验收。
+
+2026-11-27 单机双 JVM 演练使用真实 MySQL、RabbitMQ 和 Python 协议桩：
+
+| 场景 | 实测结果 | 本地证据 |
+| --- | --- | --- |
+| 六任务集中提交，发布确认延迟 2 秒 | 6 个任务与对应消费账本均成功，Python 各启动一次。轮询采样中，可发布 Outbox 积压峰值为 2，最老未发布记录等待峰值为 14 秒。发布确认最大耗时 2.357 秒，从接受启动到 Python 启动最大耗时 39.696 秒。 | `tmp/reliability-drill-final/results.txt` |
+| Worker 执行中断开 MySQL 连接，延迟重投发布确认超时 | 断链期间任务仍为 `running`、账本为 `processing`，重投发布失败计数为 1。恢复连接后约 4.2 秒完成收敛，任务为 `failed`、账本为 `terminal/failed`、意图为 `abandoned`，仍为 attempt 1，Python 启动一次。进程退出后释放租约失败，Worker 每 5 秒按原 token 重试释放。本次无需重启 Worker，租约释放后下一任务复用该槽位并成功。 | `tmp/reliability-drill-release-retry/results.txt`、`worker.log` |
+
+全量门禁使用真实 MySQL、Redis 和 RabbitMQ。398 项单测和 136 项集成测试全部通过，日志为 `tmp/reliability-verify-final2.log`。
+
+本轮覆盖单机、短时断链和有限积压。长期数据库故障与多任务叠加、多主机恢复仍待演练。待释放的租约 token 保存在 Worker 内存，断库期间 Worker 再次崩溃会丢失这部分重试记录。若 Python 结果未能落库，恢复按失败收敛，成功结果补写仍是独立能力。不可路由时，Outbox 标记 `dead` 与任务、意图收敛仍分次写入。
 
 ## 历史记录
 

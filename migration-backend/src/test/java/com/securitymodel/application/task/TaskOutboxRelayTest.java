@@ -1,18 +1,23 @@
 package com.securitymodel.application.task;
 
 import com.securitymodel.domain.task.DispatchOutbox;
+import com.securitymodel.infrastructure.observability.DispatchMetrics;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -22,8 +27,47 @@ class TaskOutboxRelayTest {
     private final TaskOutboxService outboxService = mock(TaskOutboxService.class);
     private final DispatchTransport transport = mock(DispatchTransport.class);
     private final TaskDispatchCoordinator dispatchCoordinator = mock(TaskDispatchCoordinator.class);
+    private final DispatchMetrics metrics = mock(DispatchMetrics.class);
     private final TaskOutboxRelay relay = new TaskOutboxRelay(policy, outboxService, transport,
-            dispatchCoordinator, 20, 60, 3, "5,30,120");
+            dispatchCoordinator, metrics, 5, 60, 3, "5,30,120");
+
+    @BeforeEach
+    void ownClaim() {
+        when(outboxService.renewClaim(any(), any(), anyInt())).thenReturn(true);
+    }
+
+    @Test
+    void expiredClaimAtBackOfBatchIsNotSentToBroker() {
+        DispatchOutbox first = outbox(1);
+        DispatchOutbox expired = outbox(1);
+        expired.setOutboxId(2L);
+        when(outboxService.claimBatch(any(), anyString(), eq(5), eq(60)))
+                .thenReturn(List.of(first, expired));
+        when(outboxService.renewClaim(eq(expired), any(), eq(60))).thenReturn(false);
+        when(outboxService.readEvent("{}")).thenReturn(event());
+        when(outboxService.markPublished(eq(first), any())).thenReturn(true);
+
+        assertEquals(1, relay.relayOnce());
+        verify(transport).publish(any(), eq("{}"));
+        verify(outboxService, never()).markPublished(eq(expired), any());
+        verify(metrics).count(DispatchMetrics.Event.STALE_CLAIM);
+    }
+
+    @Test
+    void databaseDisconnectAfterConfirmStopsBatchWithoutCountingPublishFailure() {
+        DispatchOutbox first = outbox(1);
+        DispatchOutbox next = outbox(1);
+        next.setOutboxId(2L);
+        when(outboxService.claimBatch(any(), anyString(), anyInt(), anyInt())).thenReturn(List.of(first, next));
+        when(outboxService.readEvent("{}")).thenReturn(event());
+        when(outboxService.markPublished(eq(first), any()))
+                .thenThrow(new DataAccessResourceFailureException("db down"));
+
+        assertThrows(DataAccessResourceFailureException.class, relay::relayOnce);
+        verify(transport).publish(any(), eq("{}"));
+        verify(outboxService, never()).renewClaim(eq(next), any(), anyInt());
+        verify(outboxService, never()).markRetry(any(), anyString(), any(), any());
+    }
 
     @Test
     void confirmedPublishMarksPublished() {

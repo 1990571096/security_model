@@ -1,6 +1,8 @@
 package com.securitymodel.application.task;
 
 import com.securitymodel.domain.task.DispatchOutbox;
+import com.securitymodel.infrastructure.observability.DispatchMetrics;
+import com.securitymodel.infrastructure.observability.DispatchMetrics.Event;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -29,6 +31,7 @@ public class TaskOutboxRelay {
     private final TaskOutboxService outboxService;
     private final DispatchTransport transport;
     private final TaskDispatchCoordinator dispatchCoordinator;
+    private final DispatchMetrics metrics;
     private final String relayOwner = "relay-" + UUID.randomUUID();
     private final int batchSize;
     private final int claimSeconds;
@@ -40,7 +43,8 @@ public class TaskOutboxRelay {
             TaskOutboxService outboxService,
             DispatchTransport transport,
             TaskDispatchCoordinator dispatchCoordinator,
-            @Value("${security-model.dispatch.outbox.batch-size:20}") int batchSize,
+            DispatchMetrics metrics,
+            @Value("${security-model.dispatch.outbox.batch-size:5}") int batchSize,
             @Value("${security-model.dispatch.outbox.claim-seconds:60}") int claimSeconds,
             @Value("${security-model.dispatch.outbox.max-publish-attempts:3}") int maxAttempts,
             @Value("${security-model.dispatch.outbox.retry-delays-seconds:5,30,120}")
@@ -49,6 +53,7 @@ public class TaskOutboxRelay {
         this.outboxService = outboxService;
         this.transport = transport;
         this.dispatchCoordinator = dispatchCoordinator;
+        this.metrics = metrics;
         this.batchSize = batchSize;
         this.claimSeconds = claimSeconds;
         this.maxAttempts = maxAttempts;
@@ -64,25 +69,41 @@ public class TaskOutboxRelay {
     }
 
     /** Exposed for tests and a manual ops trigger; safe to call repeatedly. */
-    public int relayOnce() {
+    public synchronized int relayOnce() {
         if (!runtimePolicy.runsRelay()) {
             return 0;
         }
         LocalDateTime now = LocalDateTime.now();
-        outboxService.reclaimExpired(now);
+        metrics.count(Event.EXPIRED_CLAIMS, outboxService.reclaimExpired(now));
         List<DispatchOutbox> claimed = outboxService.claimBatch(now, relayOwner, batchSize,
                 claimSeconds);
         int published = 0;
         for (DispatchOutbox outbox : claimed) {
+            if (!outboxService.renewClaim(outbox, LocalDateTime.now(), claimSeconds)) {
+                metrics.count(Event.STALE_CLAIM);
+                continue;
+            }
             DispatchEvent event = null;
             try {
                 event = outboxService.readEvent(outbox.getPayloadJson());
-                transport.publish(event, outbox.getPayloadJson());
-                if (outboxService.markPublished(outbox, LocalDateTime.now())) {
-                    published++;
+                long started = System.nanoTime();
+                boolean confirmed = false;
+                try {
+                    transport.publish(event, outbox.getPayloadJson());
+                    confirmed = true;
+                } finally {
+                    metrics.publishDuration(started, confirmed);
                 }
-            } catch (Exception exception) {
+            } catch (RuntimeException exception) {
                 recordFailure(outbox, event, exception);
+                continue;
+            }
+            // A DB failure after confirm leaves the claim recoverable. Do not record it
+            // as a broker failure or keep publishing the rest of the batch blindly.
+            if (outboxService.markPublished(outbox, LocalDateTime.now())) {
+                published++;
+            } else {
+                metrics.count(Event.STALE_CLAIM);
             }
         }
         return published;
@@ -95,17 +116,18 @@ public class TaskOutboxRelay {
         int attempts = outbox.getPublishAttempts() == null ? 1 : outbox.getPublishAttempts();
         if (reason.startsWith("RABBIT_UNROUTABLE") || attempts >= maxAttempts) {
             boolean unroutable = reason.startsWith("RABBIT_UNROUTABLE");
-            if (outboxService.markDead(outbox, reason, now) && event != null && unroutable) {
-                // A dispatch event that can never reach the worker must not leave a task
-                // running forever with no consumer. Converge task, intent and outbox together
-                // (each write is conditional on its own identity/attempt).
+            if (!outboxService.markDead(outbox, reason, now)) {
+                metrics.count(Event.STALE_CLAIM);
+                return;
+            }
+            metrics.count(Event.PUBLISH_DEAD);
+            if (event != null && unroutable) {
+                // After marking the outbox dead, converge the task and intent separately.
                 dispatchCoordinator.failAndAbandon(event.taskId(), event.runId(), event.attempt(),
                         "DISPATCH_PUBLISH_FAILED", "Outbox 发布超过上限: " + reason);
             }
-            // Transient publish exhaustion (broker down, confirm timeout) means the message
-            // never reached the worker. Keep task/intent pending so an operator can replay
-            // the dead row for the same attempt after repairing the broker; only unroutable
-            // topology errors are terminal here.
+            // Confirm timeout leaves delivery unknown. Keep the attempt eligible for
+            // same-attempt replay only if the task and intent still allow it.
             if (unroutable) {
                 log.error("Outbox 不可路由，标记 dead: messageId={}, attempts={}, reason={}",
                         outbox.getMessageId(), attempts, reason);
@@ -116,7 +138,11 @@ public class TaskOutboxRelay {
             return;
         }
         long delay = retryDelaysMs.get(Math.min(attempts - 1, retryDelaysMs.size() - 1));
-        outboxService.markRetry(outbox, reason, now.plusNanos(delay * 1_000_000L), now);
+        if (!outboxService.markRetry(outbox, reason, now.plusNanos(delay * 1_000_000L), now)) {
+            metrics.count(Event.STALE_CLAIM);
+            return;
+        }
+        metrics.count(Event.PUBLISH_RETRY);
         log.warn("Outbox 发布失败，退避重试: messageId={}, attempts={}, delayMs={}, reason={}",
                 outbox.getMessageId(), attempts, delay, reason);
     }

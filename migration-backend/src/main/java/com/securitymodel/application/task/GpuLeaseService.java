@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -41,6 +42,7 @@ public class GpuLeaseService {
     /** Tokens this JVM actually owns; the heartbeat must never keep a dead worker's lease alive. */
     private final Set<String> localTokens = ConcurrentHashMap.newKeySet();
     private final java.util.Map<String, GpuLease> localLeases = new ConcurrentHashMap<>();
+    private final Set<String> pendingReleases = ConcurrentHashMap.newKeySet();
     private final TransactionTemplate quarantineTransaction;
 
     /** Test/manual constructor: no independent transaction is available. */
@@ -153,18 +155,30 @@ public class GpuLeaseService {
         localLeases.remove(lease.getLeaseToken());
     }
 
-    /** Best-effort release used from executor {@code finally}; never throws into the task path. */
+    /** Only called after the executor has confirmed that this lease's process is gone. */
     public void releaseQuietly(String leaseToken) {
         if (!StringUtils.hasText(leaseToken)) {
             return;
         }
+        forgetLocal(leaseToken);
         try {
             mapper.release(slotId, leaseToken, LocalDateTime.now());
         } catch (Exception exception) {
-            log.warn("GPU 租约释放失败，将等待过期回收: slot={}, reason={}", slotId, exception.getMessage());
-        } finally {
-            localTokens.remove(leaseToken);
-            localLeases.remove(leaseToken);
+            pendingReleases.add(leaseToken);
+            log.warn("GPU lease release deferred until the database recovers: slot={}", slotId);
+        }
+    }
+
+    @Scheduled(fixedDelay = 5000)
+    void retryPendingReleases() {
+        for (String leaseToken : pendingReleases) {
+            try {
+                // A zero-row update also settles the retry: this token no longer owns the slot.
+                mapper.release(slotId, leaseToken, LocalDateTime.now());
+                pendingReleases.remove(leaseToken);
+            } catch (Exception exception) {
+                log.debug("GPU lease release retry failed: slot={}", slotId, exception);
+            }
         }
     }
 
