@@ -4,7 +4,7 @@
 阶段：M1
 基线：`feature/r3-dispatch-idempotency` @ `a52fba09ada0fc644f4e897197f380071f790b06`
 送审源码：`9e9f44b890a16914646e2af49e7e01f8355b789b`（代码/测试/脚本提交）；文档 HEAD：本文件所在 docs 提交（`git log -1 -- docs/sdd/31-m1-acceptance.md`）
-远端 CI：未运行（本轮未推送；推送后补 run ID/head SHA）
+远端 CI：[Migration Quality run 47643918908](https://github.com/1990571096/security_model/actions/runs/47643918908)，head `626e46078587594cf346a8ae70a0202ba37c33eb`，结论 success（2026-12-06 19:27:36–19:30:04 CST）
 
 ## 1. 结论
 
@@ -14,7 +14,7 @@ M1-01 至 M1-07 的隔离环境实测均达到计划通过条件；默认入口�
 - M1-01 的报告读取在收尾补测（任务 `2129523584088199169`，HTTP 200，`taskInfo.status=success`）；此前证据文件生成时未单列该请求。
 - M1-04 未保存 Python PID 退出瞬间的 `Get-Process` 快照；以任务 success、账本 terminal、租约释放、下一条任务成功和 Worker PID 不变间接证明进程退出。
 - 第一次在未 clean 的 `target` 上打开 `REDIS_IT=true` 重跑时，导出/产物相关 E2E 出现 5 个失败；同一组类单独运行 42/42，通过 `mvn clean verify` 后 401 单测 + 142 IT 全绿、0 跳过。判定为旧 `target` 测试产物残留，不是源码缺陷；最终门禁以 clean build 为准。
-- 远端 CI 未执行；不得把本记录写成“CI 已通过”。
+- 远端 CI 已执行并通过；本地 `clean verify` 与远端 CI 的 head 分别记录在文首和第 5.3 节，不把两者混为一次运行。
 
 ## 2. 环境与拓扑
 
@@ -93,6 +93,13 @@ mvn -B -f migration-backend/pom.xml clean verify -Pmysql-it
 - `mvn clean verify` 复测：401 单测 + 142 IT 全绿、0 跳过，确认失败来自旧 `target` 测试产物残留，不是本轮源码路径；最终以 clean build 为准。
 - 早先未开 Redis 的标准门禁（`tmp/r4-m1-full-verify-m1-final.log`）为 401 单测 + 142 IT、7 个 Redis-only 跳过，作为补充证据保留。
 
+### 5.3 远端 CI
+
+- run：`47643918908`，workflow `Migration Quality`，head `626e46078587594cf346a8ae70a0202ba37c33eb`，结论 **success**。
+- 时间：2026-12-06 19:27:36–19:30:04（Asia/Shanghai）。
+- 环境：GitHub Actions `ubuntu-latest` / `windows-latest`；backend 使用 Temurin Java 17、MySQL 8.4、RabbitMQ 4.1、Redis 8.0，执行 `mvn -B -f migration-backend/pom.xml verify -Pmysql-it`。
+- 五个 job 全部 success：`backend`、`deployment-scripts`、`frontend`、`python`、`init-scripts`。
+
 ## 6. 复现命令
 
 ```powershell
@@ -140,6 +147,6 @@ pwsh -File scripts\r4\R4.DrainCheck.ps1 -SchemaName security_model_r4_m1_switch_
 
 - 未启动真实 LDD/GPU；M1 仅用 Python 协议桩验证派发/消费语义。
 - 未进入 M2 双 API、M3 双 Worker；未做跨主机/生产多机、Kubernetes、HA。
-- 未运行远端 CI；推送后需补 run ID 与 head SHA。
+- 远端 CI 已运行并通过（run `47643918908`，head `626e460...`）；本地证据仍以 `tmp/r4-m1-evidence/` 与本地 clean build 日志为准。
 - 早期 M1-04 无效预演任务 `2129525643898314754` 因代理上游 5 秒超时被中断，清理后不计入结论。
 - M1-05 临时把用户/系统运行配额从默认 2/4 放宽到 10/10，仅为在同一次批次完成 6 条；默认配置未改。
