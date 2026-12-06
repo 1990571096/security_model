@@ -212,24 +212,66 @@
             "elapsedSeconds": 15.95,
             "peakActiveLeases": 1,
             "terminalSuccessLedgers": 6,
-            "pythonCounts": [1, 1, 1, 1, 1, 1],
-            "outboxWaitMs": [1085, 1238, 1409, 1568, 1730, 2698]
+            "pythonCounts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "outboxWaitMs": [
+              1085,
+              1238,
+              1409,
+              1568,
+              1730,
+              2698
+            ]
           },
           {
             "round": 2,
             "elapsedSeconds": 14.92,
             "peakActiveLeases": 1,
             "terminalSuccessLedgers": 6,
-            "pythonCounts": [1, 1, 1, 1, 1, 1],
-            "outboxWaitMs": [813, 991, 1165, 1334, 1521, 2522]
+            "pythonCounts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "outboxWaitMs": [
+              813,
+              991,
+              1165,
+              1334,
+              1521,
+              2522
+            ]
           },
           {
             "round": 3,
             "elapsedSeconds": 15.23,
             "peakActiveLeases": 1,
             "terminalSuccessLedgers": 6,
-            "pythonCounts": [1, 1, 1, 1, 1, 1],
-            "outboxWaitMs": [728, 913, 1097, 1274, 1473, 2465]
+            "pythonCounts": [
+              1,
+              1,
+              1,
+              1,
+              1,
+              1
+            ],
+            "outboxWaitMs": [
+              728,
+              913,
+              1097,
+              1274,
+              1473,
+              2465
+            ]
           }
         ],
         "allRoundsPassed": true
@@ -297,15 +339,37 @@
     "note": "First attempt used a Rabbit user without / vhost permission and failed 4 Rabbit IT connections; the successful rerun used the CI-equivalent guest user on /."
   },
   "ci": {
-    "status": "pending-push",
-    "runId": null,
-    "headSha": null,
-    "conclusion": null,
-    "jobs": null
+    "status": "completed",
+    "runId": "47661946627",
+    "headSha": "652c335916f91931e6d2de5d511d22c1d15c1493",
+    "conclusion": "success",
+    "jobs": {
+      "backend": "success",
+      "python": "success",
+      "frontend": "success",
+      "deployment-scripts": "success",
+      "init-scripts": "success"
+    },
+    "url": "https://github.com/1990571096/security_model/actions/runs/47661946627",
+    "note": "source commit e822928 is an ancestor of this head"
   },
   "temporaryResources": {
-    "appPortsStopped": [18430, 18431, 18440, 18441, 30848, 30849, 18300, 18302],
-    "servicesRunning": [3306, 5673, 6379, 15672],
+    "appPortsStopped": [
+      18430,
+      18431,
+      18440,
+      18441,
+      30848,
+      30849,
+      18300,
+      18302
+    ],
+    "servicesRunning": [
+      3306,
+      5673,
+      6379,
+      15672
+    ],
     "rabbitPolicyCleared": "r4_gate_negative",
     "customQueuesDeleted": [
       "security-model.dispatch.worker.custom",

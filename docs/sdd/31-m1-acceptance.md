@@ -16,7 +16,7 @@
 | 源码提交 | `e822928 fix(m1): bind deploy gates to effective queue and target` |
 | 上一轮源码 | `dc28f012db52f7663c5b26dd21b4e1eef358aa26` |
 | 验收文档 | 本文件与 `31-m1-acceptance.json` 的 docs 提交，位于 `e822928` 之后 |
-| 远端 CI | 以本条推送后的 run ID 为准；表格与 JSON 在 CI 完成后更新 |
+| 远端 CI | run `47661946627`，head `652c335916f91931e6d2de5d511d22c1d15c1493`，五个 Job 全部 success |
 | 运行 jar | `migration-backend/target/security-model-backend-0.1.0-SNAPSHOT.jar`，Java 代码与 `dc28f01` 一致；本轮只改部署/验收脚本 |
 
 本轮只修改 `scripts/r4/R4.Common.ps1`、`scripts/r4/R4.AckBudgetCheck.ps1`、`scripts/r4/R4.DrainCheck.ps1` 和 `scripts/dev/Start-SecurityModelStack.ps1`，没有新增表、字段、迁移或 Java 业务逻辑。M1-02、M1-03 继续引用可定位的真实栈历史证据，并补注实际执行基线 `9e9f44b`；M1-04、M1-05 使用本轮真实栈重新实测。
@@ -152,8 +152,8 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
 
 ### 5.2 远端 CI
 
-- 本轮推送后的 run ID、head SHA 和五个 Job 结论在 CI 完成后写入 `31-m1-acceptance.json`；当前文档不预填未发生的 run。
-- 上一轮已确认 `dc28f01` 与 `a1274f5` 两个 run 的 backend、python、frontend、deployment-scripts、init-scripts 五个 Job 全部 success；本轮以新 run 为准。
+- 本轮 run `47661946627`，head `652c335916f91931e6d2de5d511d22c1d15c1493`，结论 success；backend、python、frontend、deployment-scripts、init-scripts 五个 Job 全部 success。源码提交 `e822928` 是该 head 的祖先。
+- 上一轮已确认 `dc28f01` 与 `a1274f5` 两个 run 的五个 Job 全部 success；本轮新 run 已通过。
 
 ### 5.3 残余风险与未执行项
 
@@ -194,3 +194,4 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
 - 未删除隔离 schema、vhost 或证据；未操作真实 LDD/GPU。
 
 **阶段结论：M1 复审复修项已完成并送审；按评审要求暂停，等待复验，不进入 M2。**
+
