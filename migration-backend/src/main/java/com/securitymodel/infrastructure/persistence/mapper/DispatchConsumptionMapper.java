@@ -83,18 +83,6 @@ public interface DispatchConsumptionMapper extends BaseMapper<DispatchConsumptio
                      @Param("errorCode") String errorCode,
                      @Param("now") LocalDateTime now);
 
-    @Update("""
-            UPDATE sys_dispatch_consumption
-            SET status = 'terminal', outcome = 'success', error_code = #{errorCode},
-                terminal_at = #{now}, updated_at = #{now},
-                claim_owner = NULL, claim_until = NULL, claim_token = NULL
-            WHERE message_id = #{messageId} AND status = 'processing'
-              AND (claim_until IS NULL OR claim_until < #{now})
-            """)
-    int markDuplicateTerminal(@Param("messageId") String messageId,
-                              @Param("errorCode") String errorCode,
-                              @Param("now") LocalDateTime now);
-
     @Select("""
             SELECT COUNT(*) FROM sys_dispatch_consumption
             WHERE status = 'processing' AND claim_until < #{now}

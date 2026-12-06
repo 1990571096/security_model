@@ -105,7 +105,7 @@ pwsh -File scripts\dev\Start-SecurityModelStack.ps1 `
 
 # 显式 db 回退：单 API 进程，进程内派发
 pwsh -File scripts\dev\Start-SecurityModelStack.ps1 `
-  -Mode db -SchemaName security_model_delivery_20261119 -ApiPort 8100
+  -Mode db -Role api -SchemaName security_model_delivery_20261119 -ApiPort 8100
 
 # 健康检查
 Invoke-RestMethod http://127.0.0.1:8100/actuator/health/readiness
@@ -168,7 +168,7 @@ mvn -B -f migration-backend\pom.xml package -DskipTests
 
 ```powershell
 pwsh -File scripts\dev\Start-SecurityModelStack.ps1 `
-  -Mode db -SchemaName security_model_delivery_demo -ApiPort 8100
+  -Mode db -Role api -SchemaName security_model_delivery_demo -ApiPort 8100
 Invoke-RestMethod http://127.0.0.1:8100/actuator/health/readiness
 ```
 
@@ -214,7 +214,7 @@ $env:SECURITY_MODEL_EXECUTOR_PYTHON_WORKSPACE = "$repo\runtime\executor"
 $env:SECURITY_MODEL_EXECUTOR_WORKSPACE = "$repo\runtime\executor"
 
 pwsh -File scripts\dev\Start-SecurityModelStack.ps1 `
-  -Mode db -SchemaName security_model_delivery_demo -ApiPort 8100
+  -Mode db -Role api -SchemaName security_model_delivery_demo -ApiPort 8100
 Invoke-RestMethod http://127.0.0.1:8100/actuator/health/readiness
 ```
 
