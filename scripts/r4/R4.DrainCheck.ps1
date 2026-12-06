@@ -1,18 +1,71 @@
 param(
     [Parameter(Mandatory = $true)][string]$SchemaName,
-    [string]$RootPassword = $env:MYSQL_IT_PASSWORD,
+    [Alias('DbPassword')][string]$RootPassword = $env:MYSQL_IT_PASSWORD,
+    [string]$DbHost = '127.0.0.1',
+    [int]$DbPort = 3306,
+    [string]$DbUser = 'root',
     [string]$SecretsPath = '',
+    [string]$StatePath = '',
     [string]$Vhost = '',
     [string]$NodeName = '',
     [string]$RabbitCtl = '',
+    [string]$Queue = 'security-model.dispatch.worker',
+    [string]$RetryQueuePrefix = 'security-model.dispatch.retry.',
     [switch]$SkipBroker,
+    [switch]$AllowDeploymentTargets,
     [switch]$AsJson
 )
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'R4.Common.ps1')
-Assert-R4SchemaName $SchemaName
+
+if ($AllowDeploymentTargets) {
+    Assert-SecurityModelSchemaName $SchemaName
+} else {
+    Assert-R4SchemaName $SchemaName
+}
 if ([string]::IsNullOrWhiteSpace($RootPassword)) { throw '需要 MYSQL_IT_PASSWORD 或 -RootPassword' }
+
+$bound = $PSBoundParameters
+$state = $null
+if (-not [string]::IsNullOrWhiteSpace($StatePath)) {
+    if (!(Test-Path -LiteralPath $StatePath)) { throw "部署状态文件不存在: $StatePath" }
+    $state = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
+    if ([string]$state.schema -ne $SchemaName) {
+        throw "状态文件 schema=$($state.schema) 与 -SchemaName=$SchemaName 不一致"
+    }
+    if ($bound.ContainsKey('DbHost') -and $state.dbHost -and ([string]$state.dbHost -ne $DbHost)) {
+        throw "状态文件 dbHost=$($state.dbHost) 与 -DbHost=$DbHost 不一致"
+    }
+    if ($bound.ContainsKey('DbPort') -and $state.dbPort -and ([int]$state.dbPort -ne $DbPort)) {
+        throw "状态文件 dbPort=$($state.dbPort) 与 -DbPort=$DbPort 不一致"
+    }
+    if ($bound.ContainsKey('DbUser') -and $state.dbUser -and ([string]$state.dbUser -ne $DbUser)) {
+        throw "状态文件 dbUser=$($state.dbUser) 与 -DbUser=$DbUser 不一致"
+    }
+    if (-not $bound.ContainsKey('DbHost') -and $state.dbHost) { $DbHost = [string]$state.dbHost }
+    if (-not $bound.ContainsKey('DbPort') -and $state.dbPort) { $DbPort = [int]$state.dbPort }
+    if (-not $bound.ContainsKey('DbUser') -and $state.dbUser) { $DbUser = [string]$state.dbUser }
+
+    if ($bound.ContainsKey('Vhost') -and $state.rabbitVhost -and ([string]$state.rabbitVhost -ne $Vhost)) {
+        throw "状态文件 vhost=$($state.rabbitVhost) 与 -Vhost=$Vhost 不一致"
+    }
+    if ($bound.ContainsKey('Queue') -and $state.dispatchQueue -and ([string]$state.dispatchQueue -ne $Queue)) {
+        throw "状态文件 dispatchQueue=$($state.dispatchQueue) 与 -Queue=$Queue 不一致"
+    }
+    if ($bound.ContainsKey('RetryQueuePrefix') -and $state.retryQueuePrefix -and ([string]$state.retryQueuePrefix -ne $RetryQueuePrefix)) {
+        throw "状态文件 retryQueuePrefix=$($state.retryQueuePrefix) 与 -RetryQueuePrefix=$RetryQueuePrefix 不一致"
+    }
+    if (-not $bound.ContainsKey('Vhost') -and $state.rabbitVhost) { $Vhost = [string]$state.rabbitVhost }
+    if (-not $bound.ContainsKey('Queue') -and $state.dispatchQueue) { $Queue = [string]$state.dispatchQueue }
+    if (-not $bound.ContainsKey('RetryQueuePrefix') -and $state.retryQueuePrefix) {
+        $RetryQueuePrefix = [string]$state.retryQueuePrefix
+    }
+    if (-not $bound.ContainsKey('NodeName') -and $state.rabbitNode) { $NodeName = [string]$state.rabbitNode }
+}
+
+if ([string]::IsNullOrWhiteSpace($Queue)) { throw '需要 -Queue' }
+if ([string]::IsNullOrWhiteSpace($RetryQueuePrefix)) { throw '需要 -RetryQueuePrefix' }
 
 if ([string]::IsNullOrWhiteSpace($Vhost) -and -not [string]::IsNullOrWhiteSpace($SecretsPath)) {
     $secrets = Get-R4Secret $SecretsPath
@@ -20,9 +73,15 @@ if ([string]::IsNullOrWhiteSpace($Vhost) -and -not [string]::IsNullOrWhiteSpace(
 }
 if (-not $SkipBroker) {
     if ([string]::IsNullOrWhiteSpace($Vhost)) {
-        throw '需要 -Vhost，或通过 -SecretsPath 提供隔离 vhost；只检查数据库时显式传 -SkipBroker'
+        throw '需要 -Vhost、-StatePath，或通过 -SecretsPath 提供隔离 vhost；只检查数据库时显式传 -SkipBroker'
     }
-    if ($Vhost -ne '/') { Assert-R4Vhost $Vhost }
+    if ($Vhost -ne '/') {
+        if ($AllowDeploymentTargets) {
+            Assert-SecurityModelVhost $Vhost
+        } else {
+            Assert-R4Vhost $Vhost
+        }
+    }
 }
 
 $sql = @"
@@ -39,7 +98,14 @@ SELECT
   (SELECT COUNT(*) FROM sys_dispatch_consumption WHERE status = 'terminal') AS terminal_consumption,
   (SELECT COUNT(*) FROM sys_pre_defense WHERE status IN ('success','failed','canceled')) AS terminal_tasks;
 "@
-$rows = @(Invoke-R4Mysql $SchemaName $sql $RootPassword)
+$mysqlArgs = @{
+    RootPassword = $RootPassword
+    DbHost = $DbHost
+    DbPort = $DbPort
+    DbUser = $DbUser
+}
+if ($AllowDeploymentTargets) { $mysqlArgs.AllowDeploymentTargets = $true }
+$rows = @(Invoke-R4Mysql -SchemaName $SchemaName -Sql $sql @mysqlArgs)
 $line = ($rows | Select-Object -Last 1).Trim()
 $parts = $line -split "`t"
 if ($parts.Count -lt 10) { throw "drain SQL 返回列数不足: $line" }
@@ -65,37 +131,27 @@ if ($leases -gt 0) { $blocking.Add("gpu_lease:active=$leases") }
 
 $queues = @()
 $brokerChecked = $false
+$queueTarget = $null
 if (-not $SkipBroker) {
-    if (Test-Path -LiteralPath $script:R4ErlangHome) {
-        $env:ERLANG_HOME = $script:R4ErlangHome
-        $env:Path = "$script:R4ErlangHome\bin;$env:Path"
+    $RabbitCtl = Resolve-R4RabbitCtl $RabbitCtl
+    $NodeName = Resolve-R4RabbitNode $RabbitCtl $NodeName
+    $allQueues = @(Get-R4QueueList $RabbitCtl $NodeName $Vhost)
+    $workQueue = @($allQueues | Where-Object { [string]$_.name -eq $Queue })
+    if ($workQueue.Count -eq 0) {
+        throw "Broker 可访问，但 vhost=$Vhost 缺少预期工作队列 $Queue；拒绝放行"
     }
-    if ([string]::IsNullOrWhiteSpace($RabbitCtl)) {
-        $candidate = Join-Path $script:R4RabbitHome 'sbin\rabbitmqctl.bat'
-        if (Test-Path -LiteralPath $candidate) {
-            $RabbitCtl = $candidate
-        } else {
-            $command = Get-Command rabbitmqctl.bat -ErrorAction SilentlyContinue
-            if (-not $command) { $command = Get-Command rabbitmqctl -ErrorAction SilentlyContinue }
-            if (-not $command) { throw '找不到 rabbitmqctl，请通过 -RabbitCtl 指定' }
-            $RabbitCtl = $command.Source
-        }
+    $retryQueues = @($allQueues | Where-Object {
+        ([string]$_.name).StartsWith($RetryQueuePrefix, [System.StringComparison]::Ordinal)
+    })
+    if ($retryQueues.Count -eq 0) {
+        throw "Broker 可访问，但 vhost=$Vhost 没有匹配 $RetryQueuePrefix 的重试队列；拒绝放行"
     }
-    $ctlArgs = @()
-    if (-not [string]::IsNullOrWhiteSpace($NodeName)) { $ctlArgs += @('-n', $NodeName) }
-    $ctlArgs += @('-p', $Vhost, '-q', 'list_queues', 'name', 'messages', 'messages_ready',
-        'messages_unacknowledged', 'consumers')
-    $queueOut = & $RabbitCtl @ctlArgs 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "读取 vhost=$Vhost 队列失败: $queueOut" }
-    foreach ($queueLine in ($queueOut -split "`r?`n")) {
-        if ([string]::IsNullOrWhiteSpace($queueLine)) { continue }
-        $cols = $queueLine -split "`t"
-        if ($cols.Count -lt 5 -or $cols[0] -eq 'name') { continue }
-        $name = $cols[0]
-        if ($name -notmatch '^security-model\.dispatch\.(worker|retry\.)') { continue }
-        $ready = [int]$cols[2]
-        $unacked = [int]$cols[3]
-        $consumers = [int]$cols[4]
+    $selected = @($workQueue) + @($retryQueues)
+    foreach ($row in $selected) {
+        $name = [string]$row.name
+        $ready = [int]$row.messages_ready
+        $unacked = [int]$row.messages_unacknowledged
+        $consumers = [int]$row.consumers
         $queues += [ordered]@{
             name = $name
             ready = $ready
@@ -106,14 +162,27 @@ if (-not $SkipBroker) {
             $blocking.Add("queue:$name ready=$ready unacked=$unacked")
         }
     }
+    $queueTarget = [ordered]@{
+        vhost = $Vhost
+        node = $NodeName
+        workQueue = $Queue
+        retryQueuePrefix = $RetryQueuePrefix
+        workQueueFound = $true
+        retryQueueCount = $retryQueues.Count
+    }
     $brokerChecked = $true
 }
 
 $result = [ordered]@{
     schema = $SchemaName
+    dbHost = $DbHost
+    dbPort = $DbPort
+    dbUser = $DbUser
     vhost = $(if ($Vhost) { $Vhost } else { $null })
     node = $(if ($NodeName) { $NodeName } else { 'default' })
+    statePath = $(if ($StatePath) { $StatePath } else { $null })
     brokerChecked = $brokerChecked
+    queueTarget = $queueTarget
     outbox = [ordered]@{
         unpublished = $unpublished
         publishing = $publishing
@@ -135,10 +204,10 @@ $result = [ordered]@{
 }
 
 if ($AsJson) {
-    $result | ConvertTo-Json -Depth 8
+    $result | ConvertTo-Json -Depth 10
 } else {
-    Write-Host ("drain check: unpublished={0} publishing={1} processing={2} retry={3} intent={4} running={5} leases={6} queues={7}" -f `
-        $unpublished, $publishing, $processing, $retry, $intents, $running, $leases, $queues.Count)
+    Write-Host ("drain check: db={0}:{1}/{2} unpublished={3} publishing={4} processing={5} retry={6} intent={7} running={8} leases={9} queues={10}" -f `
+        $DbHost, $DbPort, $SchemaName, $unpublished, $publishing, $processing, $retry, $intents, $running, $leases, $queues.Count)
     Write-Host ("retained: dead_outbox={0} terminal_consumption={1} terminal_tasks={2}" -f `
         $dead, $terminalConsumption, $terminalTasks)
     if ($blocking.Count -gt 0) {

@@ -2,6 +2,7 @@ param(
     [string]$NodeName = '',
     [string]$Vhost = '/',
     [string]$Queue = 'security-model.dispatch.worker',
+    [string]$AmqpHost = '127.0.0.1',
     [int]$AmqpPort = 5672,
     [string]$SecretsPath = '',
     [string]$RabbitCtl = '',
@@ -10,7 +11,9 @@ param(
     [long]$CleanupBudgetSeconds = 30,
     [long]$PersistBudgetSeconds = 30,
     [long]$AckBudgetSeconds = 30,
-    [long]$MinimumConsumerTimeoutMs = 7200000
+    [long]$MinimumConsumerTimeoutMs = 7200000,
+    [int]$QueueWaitSeconds = 30,
+    [switch]$AllowAnyVhost
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,81 +23,60 @@ if (-not [string]::IsNullOrWhiteSpace($SecretsPath)) {
     $secrets = Get-R4Secret $SecretsPath
     $Vhost = $secrets.vhost
 }
-if ($Vhost -ne '/') { Assert-R4Vhost $Vhost }
+if ([string]::IsNullOrWhiteSpace($Vhost)) { $Vhost = '/' }
+if ($Vhost -ne '/' -and -not $AllowAnyVhost) { Assert-R4Vhost $Vhost }
 if ([string]::IsNullOrWhiteSpace($Queue)) { throw '需要 -Queue' }
+if ($AmqpPort -lt 1 -or $AmqpPort -gt 65535) { throw "非法 AMQP 端口: $AmqpPort" }
 
-if (Test-Path -LiteralPath $script:R4ErlangHome) {
-    $env:ERLANG_HOME = $script:R4ErlangHome
-    $env:Path = "$script:R4ErlangHome\bin;$env:Path"
-}
-if ([string]::IsNullOrWhiteSpace($RabbitCtl)) {
-    $candidate = Join-Path $script:R4RabbitHome 'sbin\rabbitmqctl.bat'
-    if (Test-Path -LiteralPath $candidate) {
-        $RabbitCtl = $candidate
-    } else {
-        $command = Get-Command rabbitmqctl.bat -ErrorAction SilentlyContinue
-        if (-not $command) { $command = Get-Command rabbitmqctl -ErrorAction SilentlyContinue }
-        if (-not $command) { throw '找不到 rabbitmqctl，请通过 -RabbitCtl 指定' }
-        $RabbitCtl = $command.Source
-    }
-}
+$RabbitCtl = Resolve-R4RabbitCtl $RabbitCtl
+$NodeName = Resolve-R4RabbitNode $RabbitCtl $NodeName
+$nodeTimeoutMs = Get-R4NodeConsumerTimeout $RabbitCtl $NodeName
 
-function Invoke-R4RabbitCtl([string[]]$Arguments) {
-    $output = & $RabbitCtl @Arguments 2>&1 | Out-String
-    if ($LASTEXITCODE -ne 0) { throw "rabbitmqctl $($Arguments -join ' ') 失败: $output" }
-    return $output
-}
-
-$ctlBase = @()
-if (-not [string]::IsNullOrWhiteSpace($NodeName)) { $ctlBase += @('-n', $NodeName) }
-
-if ([string]::IsNullOrWhiteSpace($NodeName)) {
-    $nodeRaw = Invoke-R4RabbitCtl (@('eval', 'node().'))
-    if ($nodeRaw -match '([A-Za-z0-9._-]+@[A-Za-z0-9._-]+)') {
-        $NodeName = $Matches[1]
-    } else {
-        throw "无法从 rabbitmqctl 解析当前节点名: $nodeRaw"
-    }
-}
-
-$timeoutRaw = Invoke-R4RabbitCtl ($ctlBase + @('eval', 'application:get_env(rabbit, consumer_timeout).'))
-if ($timeoutRaw -notmatch '(\d{4,})') {
-    throw "无法从 rabbitmqctl 输出解析 consumer_timeout: $timeoutRaw"
-}
-$actual = [long]$Matches[1]
-
-$queueRaw = Invoke-R4RabbitCtl ($ctlBase + @('-p', $Vhost, '-q', 'list_queues',
-    'name', 'messages', 'messages_ready', 'messages_unacknowledged', 'consumers'))
 $queueRow = $null
-foreach ($line in ($queueRaw -split "`r?`n")) {
-    if ([string]::IsNullOrWhiteSpace($line)) { continue }
-    $cols = $line -split "`t"
-    if ($cols.Count -lt 5 -or $cols[0] -eq 'name') { continue }
-    if ($cols[0] -eq $Queue) {
-        $queueRow = [ordered]@{
-            name = $cols[0]
-            messages = [int]$cols[1]
-            ready = [int]$cols[2]
-            unacked = [int]$cols[3]
-            consumers = [int]$cols[4]
+$queueDeadline = (Get-Date).AddSeconds([Math]::Max(0, $QueueWaitSeconds))
+do {
+    $queues = @(Get-R4QueueList $RabbitCtl $NodeName $Vhost)
+    foreach ($row in $queues) {
+        if ([string]$row.name -eq $Queue) {
+            $queueRow = $row
+            break
         }
-        break
     }
-}
+    if ($null -ne $queueRow) { break }
+    if ((Get-Date) -ge $queueDeadline) { break }
+    Start-Sleep -Seconds 2
+} while ($true)
 if ($null -eq $queueRow) {
-    throw "Broker 可访问，但 vhost=$Vhost 中找不到队列 $Queue；不能证明标准部署的 ACK 预算"
+    throw "Broker 可访问，但 vhost=$Vhost 中找不到队列 $Queue（等待 ${QueueWaitSeconds}s）；不能证明标准部署的 ACK 预算"
 }
 
+$effective = Get-R4EffectiveConsumerTimeout $queueRow $nodeTimeoutMs
+$actual = [long]$effective.effectiveConsumerTimeoutMs
+$amqpReachable = Test-R4TcpEndpoint -HostName $AmqpHost -Port $AmqpPort -TimeoutMs 3000
 $requiredConsumerTimeoutMs = ($ExecutionTimeoutSeconds + $CleanupBudgetSeconds +
     $PersistBudgetSeconds + $AckBudgetSeconds) * 1000
 $marginMs = $actual - $requiredConsumerTimeoutMs
-$pass = ($marginMs -ge 0 -and $actual -ge $MinimumConsumerTimeoutMs)
+$pass = ($amqpReachable -and $marginMs -ge 0 -and $actual -ge $MinimumConsumerTimeoutMs)
+
 $budget = [ordered]@{
     brokerNode = $NodeName
+    amqpHost = $AmqpHost
     amqpPort = $AmqpPort
+    amqpReachable = $amqpReachable
     vhost = $Vhost
-    queue = $queueRow
-    brokerConsumerTimeoutMs = $actual
+    queue = [ordered]@{
+        name = [string]$queueRow.name
+        messages = [int]$queueRow.messages
+        ready = [int]$queueRow.messages_ready
+        unacked = [int]$queueRow.messages_unacknowledged
+        consumers = [int]$queueRow.consumers
+        policy = [string]$queueRow.policy
+    }
+    nodeConsumerTimeoutMs = [long]$effective.nodeConsumerTimeoutMs
+    queueArgumentConsumerTimeoutMs = $effective.queueArgumentConsumerTimeoutMs
+    policyConsumerTimeoutMs = $effective.policyConsumerTimeoutMs
+    effectiveConsumerTimeoutMs = $actual
+    timeoutSource = [string]$effective.timeoutSource
     executionTimeoutSeconds = $ExecutionTimeoutSeconds
     cleanupBudgetSeconds = $CleanupBudgetSeconds
     persistBudgetSeconds = $PersistBudgetSeconds
@@ -109,8 +91,10 @@ $budget = [ordered]@{
 }
 $budget | ConvertTo-Json -Depth 6
 if (-not $pass) {
-    $observed = "actual={0}ms required={1}ms (execution={2}s cleanup={3}s persist={4}s ack={5}s) minimum={6}ms" -f `
-        $actual, $requiredConsumerTimeoutMs, $ExecutionTimeoutSeconds, $CleanupBudgetSeconds,
-        $PersistBudgetSeconds, $AckBudgetSeconds, $MinimumConsumerTimeoutMs
+    $observed = "effective={0}ms source={1} node={2}ms queueArg={3} policy={4} required={5}ms (execution={6}s cleanup={7}s persist={8}s ack={9}s) amqp={10}:{11} reachable={12}" -f `
+        $actual, $effective.timeoutSource, $effective.nodeConsumerTimeoutMs,
+        $effective.queueArgumentConsumerTimeoutMs, $effective.policyConsumerTimeoutMs,
+        $requiredConsumerTimeoutMs, $ExecutionTimeoutSeconds, $CleanupBudgetSeconds,
+        $PersistBudgetSeconds, $AckBudgetSeconds, $AmqpHost, $AmqpPort, $amqpReachable
     throw "Broker 健康且队列存在，但 ACK 预算不足：$observed"
 }

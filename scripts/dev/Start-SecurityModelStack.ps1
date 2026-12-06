@@ -12,6 +12,15 @@ param(
     [string]$RabbitUser = 'guest',
     [string]$RabbitPassword = 'guest',
     [string]$RabbitVhost = '/',
+    [string]$RabbitNode = '',
+    [string]$RabbitCtl = '',
+    [string]$DispatchQueue = 'security-model.dispatch.worker',
+    [string]$RetryQueuePrefix = 'security-model.dispatch.retry.',
+    [long]$ExecutionTimeoutSeconds = 3600,
+    [long]$CleanupBudgetSeconds = 30,
+    [long]$PersistBudgetSeconds = 30,
+    [long]$AckBudgetSeconds = 30,
+    [long]$MinimumConsumerTimeoutMs = 7200000,
     [string]$JarPath = '',
     [string]$JwtSecret = $env:SECURITY_MODEL_JWT_SECRET,
     [string]$KnowledgeRoot = $env:SECURITY_MODEL_KNOWLEDGE_ROOT,
@@ -88,6 +97,10 @@ $env:RABBITMQ_PORT = "$RabbitPort"
 $env:RABBITMQ_USERNAME = $RabbitUser
 $env:RABBITMQ_PASSWORD = $RabbitPassword
 $env:RABBITMQ_VHOST = $RabbitVhost
+$env:SECURITY_MODEL_DISPATCH_RABBIT_QUEUE = $DispatchQueue
+$env:SECURITY_MODEL_DISPATCH_RABBIT_RETRY_PREFIX = $RetryQueuePrefix
+$env:SECURITY_MODEL_EXECUTOR_PYTHON_TIMEOUT_SECONDS = "$ExecutionTimeoutSeconds"
+$env:SECURITY_MODEL_EXECUTOR_QUOTA_MAX_TASK_TIMEOUT_SECONDS = "$ExecutionTimeoutSeconds"
 # rabbit 模式下让 /actuator/health 真正包含 broker 连接；db 模式不引入 Rabbit 健康项。
 $env:MANAGEMENT_HEALTH_RABBIT_ENABLED = $(if ($Mode -eq 'rabbit') { 'true' } else { 'false' })
 
@@ -109,6 +122,47 @@ function Assert-PortFree([int]$port, [string]$name) {
 
 if ($Role -in @('all', 'api')) { Assert-PortFree $ApiPort 'api' }
 if ($Role -in @('all', 'worker')) { Assert-PortFree $WorkerPort 'worker' }
+
+function Invoke-AckBudgetPreflight {
+    $budgetScript = Join-Path $repoRoot 'scripts\r4\R4.AckBudgetCheck.ps1'
+    if (!(Test-Path -LiteralPath $budgetScript)) {
+        throw "ACK 预算脚本不存在: $budgetScript"
+    }
+    $budgetParams = @{
+        Queue = $DispatchQueue
+        AmqpHost = $RabbitHost
+        AmqpPort = $RabbitPort
+        Vhost = $RabbitVhost
+        ExecutionTimeoutSeconds = $ExecutionTimeoutSeconds
+        CleanupBudgetSeconds = $CleanupBudgetSeconds
+        PersistBudgetSeconds = $PersistBudgetSeconds
+        AckBudgetSeconds = $AckBudgetSeconds
+        MinimumConsumerTimeoutMs = $MinimumConsumerTimeoutMs
+        AllowAnyVhost = $true
+    }
+    if (![string]::IsNullOrWhiteSpace($RabbitNode)) { $budgetParams.NodeName = $RabbitNode }
+    if (![string]::IsNullOrWhiteSpace($RabbitCtl)) { $budgetParams.RabbitCtl = $RabbitCtl }
+
+    $script:ackBudgetResult = $null
+    $budgetOutput = & $budgetScript @budgetParams 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) {
+        throw "ACK 预算预检失败，Worker 不启动: $budgetOutput"
+    }
+    $jsonStart = $budgetOutput.IndexOf('{')
+    if ($jsonStart -ge 0) {
+        try {
+            $script:ackBudgetResult = $budgetOutput.Substring($jsonStart) | ConvertFrom-Json
+        } catch {
+            throw "ACK 预算预检输出无法解析: $budgetOutput"
+        }
+    }
+    if ($null -eq $script:ackBudgetResult -or -not $script:ackBudgetResult.pass) {
+        throw "ACK 预算预检未通过，Worker 不启动: $budgetOutput"
+    }
+    Write-Host ("ack budget preflight passed effective={0}ms source={1} required={2}ms margin={3}ms" -f `
+        $script:ackBudgetResult.effectiveConsumerTimeoutMs, $script:ackBudgetResult.timeoutSource,
+        $script:ackBudgetResult.requiredConsumerTimeoutMs, $script:ackBudgetResult.marginMs)
+}
 
 function Get-ProcessIdentity([System.Diagnostics.Process]$process) {
     $process.Refresh()
@@ -165,12 +219,18 @@ function Wait-StackHealth([string]$name, [int]$port) {
 }
 
 $started = [ordered]@{}
+$ackBudgetChecked = $false
 try {
     if ($Role -in @('all', 'api')) {
         $api = Start-StackProcess 'api' 'api' $ApiPort
         $started.api = $api
         Write-Host "api starting pid=$($api.process.Id) port=$ApiPort"
         Wait-StackHealth 'api' $ApiPort
+    }
+    if ($Mode -eq 'rabbit' -and $Role -ne 'api') {
+        # The API has declared the topology by now; fail closed before any Worker can consume.
+        Invoke-AckBudgetPreflight
+        $ackBudgetChecked = $true
     }
     if ($Role -in @('all', 'worker')) {
         $worker = Start-StackProcess 'worker' 'worker' $WorkerPort
@@ -188,6 +248,15 @@ try {
         dbHost = $DbHost
         dbPort = $DbPort
         dbUser = $DbUser
+        rabbitHost = $RabbitHost
+        rabbitPort = $RabbitPort
+        rabbitVhost = $RabbitVhost
+        rabbitNode = $RabbitNode
+        dispatchQueue = $DispatchQueue
+        retryQueuePrefix = $RetryQueuePrefix
+        executionTimeoutSeconds = $ExecutionTimeoutSeconds
+        ackBudgetChecked = $ackBudgetChecked
+        ackBudget = $script:ackBudgetResult
         jarPath = $JarPath
         javaPath = $java
         knowledgeRoot = $KnowledgeRoot
