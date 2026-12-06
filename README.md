@@ -21,7 +21,7 @@
 | 前端 | Vue 3、Vite 6、Element Plus、Pinia、Vue Router 4 |
 | 事实数据 | MySQL 8.0/8.4；任务、状态机、快照、租约、Outbox 账本以数据库为准 |
 | 缓存 | Redis 8.0；资源目录缓存、可选知识向量检索；异常时回源 MySQL |
-| 派发 | 默认 `dispatch.mode=db`；可选 `rabbit`（Outbox + Relay + Worker + RabbitMQ 4.1） |
+| 派发 | 默认 `dispatch.mode=rabbit`、`role=api`；标准启动脚本默认 `rabbit/all`（单 API + 单 Worker + RabbitMQ 4.1）；显式 `db` 保留为无 Broker 回退 |
 | 算法 | Python/PyTorch LDD；`algorithm-runtime/vab/algorithm_entry.py` 是仓库内适配器 |
 | 测试 | Maven Surefire + Failsafe、Python unittest、Vite build |
 
@@ -77,7 +77,7 @@
 | 必需 | `SECURITY_MODEL_JWT_SECRET` | 至少 32 字节；缺失或过短拒绝启动 |
 | 必需 | `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PWD` | `DB_NAME` 必须是 `security_model` 前缀隔离库 |
 | 可选 | `REDIS_HOST`、`REDIS_PORT`、`REDIS_PASSWORD` | 缓存/知识向量；不可用时回源 MySQL |
-| 可选 | `SECURITY_MODEL_DISPATCH_*` | `db` 默认；`rabbit` 需显式配置 |
+| 可选 | `SECURITY_MODEL_DISPATCH_*` | 默认 `mode=rabbit`、`role=api`；显式 `db` 回退不连接 Broker |
 | 可选 | `SECURITY_MODEL_EXECUTOR_*` | Python 执行器、工作目录和产物保留策略 |
 | 可选 | `SECURITY_MODEL_KNOWLEDGE_*`、`SECURITY_MODEL_ASSISTANT_*` | 外部模型默认关闭，启用需单独审批 |
 
@@ -99,7 +99,11 @@ pwsh -File scripts\dev\InitializeSecurityModelDatabase.ps1 `
 # 后端打包；启停脚本默认读取这个 jar
 mvn -B -f migration-backend\pom.xml package -DskipTests
 
-# db 模式：单 API 进程，进程内派发
+# 默认 rabbit/all：单机 API + Worker（需本地 RabbitMQ，默认 5672）
+pwsh -File scripts\dev\Start-SecurityModelStack.ps1 `
+  -SchemaName security_model_delivery_20261119 -ApiPort 8100 -WorkerPort 8101
+
+# 显式 db 回退：单 API 进程，进程内派发
 pwsh -File scripts\dev\Start-SecurityModelStack.ps1 `
   -Mode db -SchemaName security_model_delivery_20261119 -ApiPort 8100
 
@@ -123,7 +127,7 @@ pwsh -File scripts\dev\Stop-SecurityModelStack.ps1 `
 Get-NetTCPConnection -State Listen -LocalPort 8100 -ErrorAction SilentlyContinue
 ```
 
-`rabbit` 模式需要额外的 RabbitMQ 与两个 JVM：
+默认的 `rabbit/all` 需要本地 RabbitMQ，并实际启动 API 与 Worker 两个 JVM。`db` 回退只启动 API 进程：
 
 ```powershell
 pwsh -File scripts\dev\Start-SecurityModelStack.ps1 `
@@ -291,7 +295,7 @@ pwsh -File scripts\run-mysql-it.ps1
 ## 当前限制
 
 - 只覆盖 LDD 训练前数据清洗；训练中、训练后和其他对比算法不进入真实执行。
-- 默认单机 `db` 模式；`rabbit` 是可选单机双进程模式，不是多机生产部署。
+- 默认单机 `rabbit/all`（API + 单 Worker + 本地 RabbitMQ）；显式 `db` 保留为无 Broker 回退，不是多机生产部署。
 - 未做生产级多机、Kubernetes、对象存储、跨节点 GPU 调度和 HA。
 - 未做论文效果评估、基线对照、多随机种子/多攻击设置。
 - 取消、超时、重试的真实 GPU 行为，以及长期 Broker 故障压力，仍是未完成边界。

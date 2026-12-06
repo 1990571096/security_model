@@ -13,6 +13,7 @@
 | 交付结论和对应测试记录 | [交付事实](26-current-delivery-facts.md) |
 | 知识与助手的运行方式 | [Agent / RAG 实操](../agent-rag-demo.md) |
 | 实验助手技术扩展与验收 | [实验助手开发与验收方案](28-experiment-assistant-development-plan.md)、[实现与实测记录](29-experiment-assistant-acceptance.md) |
+| Java 后端可靠性升级、多实例演练与逐阶段送审 | [可靠派发与多实例开发验收计划](30-reliable-multi-instance-development-plan.md)、[M1 验收记录](31-m1-acceptance.md) |
 
 ## 知识索引可用摘要
 

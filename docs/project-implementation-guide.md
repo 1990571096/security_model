@@ -1,6 +1,6 @@
 # 安全模型训练平台实现指南
 
-本文沿着“前端创建任务 → 后端建档 → 确认启动 → 派发 → Python/VaB 执行 → 结果回写 → 报告/导出”逐段看代码。默认以 `db/api` 单进程模式讲解，再标出 `rabbit` 模式的差异。示例任务号沿用教学中的 `42`，真实 `runId` 由 UUID 生成。
+本文沿着“前端创建任务 → 后端建档 → 确认启动 → 派发 → Python/VaB 执行 → 结果回写 → 报告/导出”逐段看代码。先以显式 `db/api` 回退模式讲本地线程池，便于单进程阅读，再说明默认 `rabbit/api` 与 Worker 的差异（M1 起默认 `rabbit`）。示例任务号沿用教学中的 `42`，真实 `runId` 由 UUID 生成。
 
 配套阅读：[业务流程详解](project-business-flows.md) 用多个场景串起同一套链路；[设计思路](project-design-overview.md) 解释为什么这样分层。
 
@@ -777,7 +777,7 @@ Get-Process | Where-Object { $_.ProcessName -match 'rabbit|erl' }
 
 `db + worker` 是非法组合；`rabbit` 的 API 进程只写 Outbox，不启动 Python。
 
-### 16.3 2026-11-25 本地验收快照
+### 16.3 2026-11-25 本地快照（M1 前历史）
 
 | 项目 | 实测值 |
 | --- | --- |
@@ -787,9 +787,9 @@ Get-Process | Where-Object { $_.ProcessName -match 'rabbit|erl' }
 | Outbox | new/publishing/failed/published/dead/backlog 全部 0 |
 | Rabbit 端口 | `5672/5673/15672` 均无监听 |
 | 本机进程 | 无 `rabbit`/`erl` 进程 |
-| 结论 | 代码支持 RabbitMQ，但当前实例没有启用消息队列 |
+| 结论 | 当时实例没有启用消息队列 |
 
-这些数字是带时间的运行快照，不是永恒配置。写论文或答辩时应写“当前实例为 `db/api`”，不要写“平台默认使用 RabbitMQ”。
+这些数字是 M1 之前的带时间快照，不是当前默认。M1 后仓库默认 `rabbit/api`，标准启动脚本默认 `rabbit/all`（单 API + 单 Worker）；具体实例是否启用仍以 `/api/observability/dispatch` 的 `mode/role/workerConsumerStarted/workerOwned` 和 Broker 端口为准。显式 `db/api` 仍可用于无 Broker 回退。
 
 ### 16.4 如果要把当前实例切换到 rabbit
 

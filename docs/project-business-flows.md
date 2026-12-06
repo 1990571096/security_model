@@ -10,7 +10,7 @@
 
 ## 场景索引
 
-第一次学习先读下面的主线，再按需要进入各场景。示例统一使用 `taskId=42`、`runId=r1`、`attempt=1`、`exportId=701`。实际 ID 由系统生成，`runId` 是 UUID。示例使用已核验的 CIFAR-10，派发模式是仓库默认的 `db/api`。
+第一次学习先读下面的主线，再按需要进入各场景。示例统一使用 `taskId=42`、`runId=r1`、`attempt=1`、`exportId=701`。实际 ID 由系统生成，`runId` 是 UUID。示例使用已核验的 CIFAR-10；为便于单进程追踪，主线先用显式 `db/api` 讲解，仓库 M1 起默认 `rabbit/api`，差异见第 12 节。
 
 ### 一次 CIFAR-10 实验怎样完成
 

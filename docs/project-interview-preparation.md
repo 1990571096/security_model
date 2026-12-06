@@ -49,7 +49,7 @@
 
 | 问题 | 建议回答 | 代码锚点 |
 | --- | --- | --- |
-| 29. 单机可以不用 MQ 吗？ | 默认 `db` 可以。`rabbit` 是可选模式，单机也能跑真实 Broker，不是假队列。 | `DispatchRuntimePolicy` |
+| 29. 单机可以不用 MQ 吗？ | 可以，显式 `db` 回退就不依赖 Broker；但仓库默认 `rabbit` 用的是本机真实 RabbitMQ，不是“内存假队列”。单机双进程（API JVM + Worker JVM + Broker）也可正常通信。 | `DispatchRuntimePolicy` |
 | 30. 为什么要 Outbox？ | 任务状态和待发消息同事务，避免“库成功、消息丢”或“消息先到、事务回滚”。 | `TaskOutboxService` |
 | 31. Relay 怎么防并发？ | 短事务 claim 成 `publishing`，带 `claimToken/claimUntil`；发布在事务外；确认写回匹配 token。 | `TaskOutboxRelay` |
 | 32. 发布确认和消费 ACK 区别？ | Confirm 是 Broker 对 Relay 的接收确认；ACK 是 Worker 对消息处理的归结。 | `RabbitDispatchTransport`、`DispatchMessageListener` |
@@ -100,7 +100,7 @@
 | 62. 为什么只提供 7/14/30 天？ | 后端允许 1–30 天，页面只暴露三个常用窗口，兼顾可读性和请求量。30 天以上标签会过密，且当前没有大数据降采样。 | `DashboardOverviewService.overview` |
 | 63. 为什么不用 ECharts？ | 当前数据量小，CSS `conic-gradient` 和堆叠柱足够，能减少依赖和包体。代价是没有缩放、刷选、导出；数据量增大或多图联动时再引入图表库。 | `StatisticsView.vue` |
 | 64. 为什么统计页没有 ASR、GPU 利用率？ | 没有真实采集源。平台只展示任务、资源、报告和状态聚合；未知指标明确写“未采集”，不用 0 或常量冒充实验结论。 | 统计口径卡片 |
-| 65. 怎么判断当前有没有启用消息队列？ | 查 `/api/observability/dispatch` 的 `mode/role/workerConsumerExpected/workerConsumerStarted/workerOwned`，再按配置确认 Broker 端口和进程。仓库默认 `db/api`。 | `DispatchOperationsService` |
+| 65. 怎么判断当前有没有启用消息队列？ | 查 `/api/observability/dispatch` 的 `mode/role/workerConsumerExpected/workerConsumerStarted/workerOwned`，再按配置确认 Broker 端口和进程。仓库默认 `rabbit/api`，标准脚本默认 `rabbit/all`；`db` 必须显式指定。 | `DispatchOperationsService` |
 | 66. `dispatchReady=true` 等于 MQ 已就绪吗？ | 不等于。它只说明当前派发模式完成启动恢复、可以接单；可能是 `db` 线程池，也可能是 `rabbit` Worker。必须结合 `mode` 和消费者字段。 | `DispatchRecoveryCoordinator` |
 | 67. `db` 和 `rabbit` 的核心区别？ | `db` 是事务提交后 API 进程内直接派发；`rabbit` 是同事务写 Outbox，Relay 发 Broker，Worker 消费。两者都以 MySQL 为事实源，`db` 不是假队列，`rabbit` 也不替代数据库。 | `DispatchRuntimePolicy`、`AfterCommitTaskDispatcher`、`TaskOutboxRelay` |
 | 68. Rabbit 模式数据库故障时会不会一直重投？ | 不热循环 `nack requeue`。消费层把数据库故障转延迟队列，保留未确认消息；恢复后重新 claim，先用消费账本和任务身份判断能否执行。 | `DispatchMessageHandler` |
@@ -282,7 +282,7 @@
 3. Java 和 Python 用请求/结果 JSON 文件，不用 stdout 当结果。
 4. 旧轮结果被 `current_run_id + running` 条件挡住。
 5. Redis 只加速目录，Rabbit 只负责派发，MySQL 才是任务事实。
-6. `dispatchReady=true` 不等于 MQ 启用；当前实例是 `db/api`。
+6. `dispatchReady=true` 不等于 MQ 启用；仓库默认 `rabbit/api`，标准脚本默认 `rabbit/all`，实例是否真的启用看运行时字段。
 7. 页面展示短类型和二态状态不改后端模型，统计页没有真实采集源的指标不编造。
 
 再准备一个自己真正改过的文件、一个测试、一个失败场景。面试时沿这条证据链往下讲，比背架构图更可信。
