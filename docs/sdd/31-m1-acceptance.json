@@ -1,0 +1,316 @@
+{
+  "schemaVersion": 1,
+  "phase": "M1-rework",
+  "generatedAt": "2026-12-06T21:00:00+08:00",
+  "branch": "feature/r3-dispatch-idempotency",
+  "baselineSha": "a52fba09ada0fc644f4e897197f380071f790b06",
+  "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+  "stageOutcome": "pending-review",
+  "checks": [
+    {
+      "checkId": "P1-1",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "code": "DispatchMessageHandler active-local duplicate path returns ACK only; settleDuplicate and markDuplicateTerminal removed",
+        "realStackTaskId": "2129544570607030274",
+        "claimSeconds": 20,
+        "duplicatePublishedAt": "2026-12-06T19:53:41.5901448+08:00",
+        "beforeDuplicate": "processing, claim remaining -18s, token 3efd84cf-fda6-4211-ba86-3569ebe6e60c, task running",
+        "afterDuplicate2s": "processing, claim remaining -21s, token unchanged, task running",
+        "final": "task success, ledger terminal/success, Python 1 (PID 368), task duration 76s, worker ack=2 duplicate=1",
+        "tests": "DispatchMessageHandlerTest 18/18; new duplicateDeliveryWithActiveLocalExecutionOnlyAcks and duplicateDeliveryForTerminalLedgerOnlyAcks"
+      },
+      "evidence": [
+        "tmp/r4-m1-evidence/M1-04-fix/duplicate-window.json",
+        "tmp/r4-m1-evidence/M1-04-fix/metrics-and-exit.json",
+        "tmp/r4-m1-evidence/M1-04-fix/final.json",
+        "migration-backend/src/main/java/com/securitymodel/application/task/DispatchMessageHandler.java",
+        "migration-backend/src/test/java/com/securitymodel/application/task/DispatchMessageHandlerTest.java"
+      ]
+    },
+    {
+      "checkId": "P1-2",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "dbNegativeCases": 7,
+        "dbNegativeBlocking": [
+          "outbox:unpublished=1",
+          "outbox:publishing=1",
+          "consumption:processing=1",
+          "consumption:retry=1",
+          "intent:pending_or_submitting=1",
+          "task:running=1",
+          "gpu_lease:active=1"
+        ],
+        "brokerNegativeCases": 2,
+        "brokerNegativeBlocking": [
+          "queue:security-model.dispatch.worker ready=1 unacked=0",
+          "queue:security-model.dispatch.worker ready=0 unacked=1"
+        ],
+        "restored": "pass=true, exit=0, dead=1, terminal=21 retained",
+        "historyRetention": "dead outbox, terminal ledgers/tasks and explicitly isolated legacy queue remain allowed"
+      },
+      "evidence": [
+        "scripts/r4/R4.DrainCheck.ps1",
+        "tmp/r4-m1-evidence/M1-06-fix/negative-results.json",
+        "tmp/r4-m1-evidence/M1-06-fix/negative-queue-ready-summary.json",
+        "tmp/r4-m1-evidence/M1-06-fix/negative-queue-unacked-summary.json",
+        "tmp/r4-m1-evidence/M1-06-fix/restored.json"
+      ]
+    },
+    {
+      "checkId": "P1-3",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "cleanWorktree": "tmp/m1-fix-clean, detached dc28f01",
+        "defaultCommand": "Start-SecurityModelStack.ps1 without -Mode and without -Role",
+        "defaultState": "mode=rabbit, role=all, one API pid 30848 port 18300 and one Worker pid 9872 port 18301, both health UP",
+        "taskId": "2129551853114195970",
+        "pendingBeforeStart": true,
+        "final": "success, attempt 1, report HTTP 200, Python 1, queue consumers=1 ready=0 unacked=0",
+        "dbFallback": "task 2129553094024126466 pending then success, attempt 1, report 200, Python 1, mode=db role=api processCount=1",
+        "note": "first clean default start hit an old state.json file-handle collision; after stopping the previous stack, the same command passed with a fresh state root"
+      },
+      "evidence": [
+        "tmp/r4-m1-evidence/M1-01-fix/default-start-clean.log",
+        "tmp/r4-m1-evidence/M1-01-fix/pending.json",
+        "tmp/r4-m1-evidence/M1-01-fix/final.json",
+        "tmp/r4-m1-evidence/M1-01-fix/queues-after.json",
+        "tmp/r4-m1-evidence/M1-01-fix/db-api-final.json",
+        "tmp/r4-m1-evidence/M1-01-fix/default-entry-run.log",
+        "tmp/r4-m1-evidence/M1-01-fix/db-api-run.log",
+        "README.md"
+      ]
+    },
+    {
+      "checkId": "P1-4",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "standardBroker": "r4test@localhost, vhost security_model_r4_m1_20261206, queue security-model.dispatch.worker, AMQP 5673",
+        "brokerConsumerTimeoutMs": 7200000,
+        "budgetSeconds": {
+          "execution": 3600,
+          "cleanup": 30,
+          "persist": 30,
+          "ack": 30
+        },
+        "requiredConsumerTimeoutMs": 3690000,
+        "marginMs": 3510000,
+        "positivePass": true,
+        "negativeExecutionSeconds": 7200,
+        "negativeRequiredMs": 7290000,
+        "negativeMarginMs": -90000,
+        "negativeExitCode": 1,
+        "negativeMessage": "Broker 健康且队列存在，但 ACK 预算不足"
+      },
+      "evidence": [
+        "scripts/r4/R4.AckBudgetCheck.ps1",
+        "tmp/r4-m1-evidence/M1-01-fix/ack-budget-standard.log",
+        "tmp/r4-m1-evidence/M1-01-fix/ack-budget-standard-negative.log"
+      ]
+    },
+    {
+      "checkId": "M1-01",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "defaultRabbitEntry": "rabbit/all, one API + one Worker",
+        "taskId": "2129551853114195970",
+        "runId": "7c4594e0-e5ae-43d9-a053-3401b21d9007",
+        "statusBeforeStart": "pending",
+        "status": "success",
+        "attempt": 1,
+        "reportHttp": 200,
+        "pythonInvocations": 1,
+        "dbFallbackTaskId": "2129553094024126466",
+        "dbFallbackRunId": "e1ab4378-4d43-4888-9f26-678eb0471a60",
+        "dbFallbackStatus": "success",
+        "dbFallbackPython": 1
+      },
+      "evidence": [
+        "tmp/r4-m1-evidence/M1-01-fix/pending.json",
+        "tmp/r4-m1-evidence/M1-01-fix/final.json",
+        "tmp/r4-m1-evidence/M1-01-fix/queues-after.json",
+        "tmp/r4-m1-evidence/M1-01-fix/db-api-final.json"
+      ]
+    },
+    {
+      "checkId": "M1-02",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "historical",
+      "outcome": "passed",
+      "observed": {
+        "note": "pre-rework real-stack evidence; convergence path was not modified by this rework",
+        "rollback": "start HTTP 500, task pending, run/attempt NULL, outbox/intent/consumption 0, Python unchanged",
+        "unroutable": "task failed, outbox dead attempts=1 published_at NULL RABBIT_UNROUTABLE, intent abandoned",
+        "transactionTests": "DispatchOutboxConvergenceIT 5/5"
+      },
+      "evidence": [
+        "tmp/r4-m1-evidence/M1-02-rollback.txt",
+        "tmp/r4-m1-evidence/M1-02-unroutable.txt",
+        "migration-backend/src/test/java/com/securitymodel/application/task/DispatchOutboxConvergenceIT.java"
+      ]
+    },
+    {
+      "checkId": "M1-03",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "historical",
+      "outcome": "passed",
+      "observed": {
+        "note": "pre-rework real-stack evidence; duplicate branch superseded by P1-1 current evidence",
+        "duplicate": "task 2129524003883503617 success, Python 1 additional, ledger terminal, duplicate=1 redelivered=1 ack=2",
+        "deadReplay": "task 2129524328052895745 outbox dead attempts=3 then replay same run/attempt success, Python 1 additional",
+        "shortOutage": "task 2129524635126259714 success after attempt 2 auto-publish",
+        "confirmExhaust": "task 2129530409156087810 success, outbox dead attempts=3, replay rejected DLQ_REPLAY_REQUIRES_NEW_ATTEMPT",
+        "workerStopped": "task 2129531437574299649 success after restart, 4 messages ACKed, Python 1 additional"
+      },
+      "evidence": [
+        "tmp/r4-m1-evidence/M1-03-duplicate.txt",
+        "tmp/r4-m1-evidence/M1-03-broker-dead.txt",
+        "tmp/r4-m1-evidence/M1-03-replay.json",
+        "tmp/r4-m1-evidence/M1-03-short-outage.txt",
+        "tmp/r4-m1-evidence/M1-03-confirm-exhaust-replay.json",
+        "tmp/r4-m1-evidence/M1-03-confirm-replay.json"
+      ]
+    },
+    {
+      "checkId": "M1-04",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "duplicateClaimExpiry": "task 2129544570607030274, 75s Python, claim 20s; duplicate at 19:53:41; ledger processing/token unchanged after 2s; final success; Python 1; ack=2 duplicate=1",
+        "dbOutage": "task 2129546406902689793, Python PID 28032 started 20:00:03; DB proxy stopped 20:00:16; recovered 20:00:33 (17.6s); task success 20:01:19; Python exit observed; Python 1; ack=1 redelivered=1 duplicate=1; queue consumers 0 then 1 and ready 1 then 0",
+        "delayedPublishFailure": "preseeded processing claim, retry.120s deleted; main queue unacked=1 while retry queue absent; delayed_retry_failed=8, requeue=8; after restore delayed_retry=1, ack=7, main queue 0, retry.120s ready=1; no Python",
+        "ackBudget": "standard broker/queue positive pass true actual 7200000 required 3690000 margin 3510000; negative required 7290000 margin -90000 exit 1",
+        "postFaultNextTask": "task 2129560966187483137 success on a freshly restarted stack after the drill; report 200, Python 1, elapsed 2.1s; the faulted Worker PID 12688 itself was not restarted during the 17.6s outage, but same-process next-task reuse was not separately measured"
+      },
+      "evidence": [
+        "tmp/r4-m1-evidence/M1-04-fix/duplicate-window.json",
+        "tmp/r4-m1-evidence/M1-04-fix/metrics-and-exit.json",
+        "tmp/r4-m1-evidence/M1-04-fault/python-start.json",
+        "tmp/r4-m1-evidence/M1-04-fault/fault-state.json",
+        "tmp/r4-m1-evidence/M1-04-fault/recovery.json",
+        "tmp/r4-m1-evidence/M1-04-fault/final.json",
+        "tmp/r4-m1-evidence/M1-04-fault/metrics.json",
+        "tmp/r4-m1-evidence/M1-04-fault/next-task.json",
+        "tmp/r4-m1-evidence/M1-04-fault/next-queue.txt",
+        "tmp/r4-m1-evidence/M1-04-delay-publish-fail/before.json",
+        "tmp/r4-m1-evidence/M1-04-delay-publish-fail/during.json",
+        "tmp/r4-m1-evidence/M1-04-delay-publish-fail/final.json",
+        "tmp/r4-m1-evidence/M1-01-fix/ack-budget-standard.log"
+      ]
+    },
+    {
+      "checkId": "M1-05",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "historical",
+      "outcome": "passed",
+      "observed": {
+        "note": "pre-rework real-stack evidence; task scheduling and lease path was not modified by this rework",
+        "tasks": 6,
+        "allSuccessSeconds": 21,
+        "pythonPerTask": 1,
+        "peakActiveLeases": 1,
+        "startLatencyMs": [71, 38, 36, 34, 37, 38],
+        "outboxWaitMs": [1063, 1186, 1343, 1503, 1665, 2835]
+      },
+      "evidence": [
+        "tmp/r4-m1-evidence/M1-05-evidence.txt",
+        "tmp/r4-m1-evidence/M1-05-samples.csv"
+      ]
+    },
+    {
+      "checkId": "M1-06",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "dbPhaseTask": "2129548839448018945 success",
+        "rabbitPhaseTask": "2129549033170305025 success, Python 1, consumers=1 ready=0 unacked=0",
+        "dbBackTask": "2129549187772334082 success, Python 1",
+        "drain": "db->rabbit and rabbit->db both pass before stop; final pass=true dead=1 terminal=22 terminalTasks=29 intentActive=0 runningTasks=0 activeLeases=0 queues all zero",
+        "legacy": "vhost security_model_r4_m1_legacy_20261206 queue security-model.dispatch.worker.legacy messages=1 ready=1 unacked=0 consumers=0"
+      },
+      "evidence": [
+        "tmp/r4-m1-evidence/M1-06-fix/switch-db-task.json",
+        "tmp/r4-m1-evidence/M1-06-fix/switch-drain-db.json",
+        "tmp/r4-m1-evidence/M1-06-fix/switch-rabbit-task.json",
+        "tmp/r4-m1-evidence/M1-06-fix/switch-drain-rabbit.json",
+        "tmp/r4-m1-evidence/M1-06-fix/switch-db-back-task.json",
+        "tmp/r4-m1-evidence/M1-06-fix/switch-drain-final.json",
+        "tmp/r4-m1-evidence/M1-06-fix/legacy-queue.txt"
+      ]
+    },
+    {
+      "checkId": "M1-07",
+      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "taskId": "2129545463658237953",
+        "attempt1": "run 18af1777-927b-4b6b-8b3e-2089a5dd233e, Python fail, task failed, ledger terminal/failed/TASK_FAILED",
+        "preseed": "attempt1 ledger processing, claim expired 60s, old token 11111111-2222-4333-8444-555555555555",
+        "attempt2": "run fea1bd0b-75b2-45c6-937a-09b68314a5a8, 60s sleep, success",
+        "lateReplay": "attempt1 payload resent 19:57:58 during attempt2; consumed after attempt2",
+        "oldLedgerFinal": "terminal/failed/TASK_FAILED at 19:58:49.787",
+        "newLedgerFinal": "terminal/success/TASK_SUCCESS at 19:58:49.614",
+        "final": "task success currentAttempt=2 currentRunId=fea1..., report 200, Python 2 total (one per attempt), no third Python",
+        "note": "attempt1.json initial rows field is a SQL column-name artifact; authoritative attempt rows are in final.json"
+      },
+      "evidence": [
+        "tmp/r4-m1-evidence/M1-07-fix/attempt1-markers.json",
+        "tmp/r4-m1-evidence/M1-07-fix/preseed.json",
+        "tmp/r4-m1-evidence/M1-07-fix/attempt2-start.json",
+        "tmp/r4-m1-evidence/M1-07-fix/late-after-attempt2.json",
+        "tmp/r4-m1-evidence/M1-07-fix/final.json"
+      ]
+    }
+  ],
+  "testGate": {
+    "command": "mvn -B -f migration-backend/pom.xml clean verify -Pmysql-it",
+    "sourceSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+    "log": "tmp/r4-m1-fix-full-verify.log",
+    "build": "SUCCESS",
+    "unitTests": 400,
+    "integrationTests": 142,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "duration": "3:06"
+  },
+  "ci": {
+    "status": "completed",
+    "runId": "47651581908",
+    "headSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
+    "conclusion": "success",
+    "jobs": {
+      "backend": "success",
+      "python": "success",
+      "frontend": "success",
+      "deployment-scripts": "success",
+      "init-scripts": "success"
+    },
+    "url": "https://github.com/1990571096/security_model/actions/runs/47651581908"
+  },
+  "temporaryResources": {
+    "appPortsStopped": [18100, 18101, 18300, 18301, 18310, 18320, 18321],
+    "proxiesStopped": [13306, 5674],
+    "servicesRunning": [3306, 5673, 6379, 15672],
+    "retainedForReview": [
+      "security_model_r4_m1_fix_20261206",
+      "security_model_m101_default_20261206",
+      "security_model_r4_m1_legacy_20261206",
+      "tmp/r4-m1-evidence"
+    ]
+  }
+}
