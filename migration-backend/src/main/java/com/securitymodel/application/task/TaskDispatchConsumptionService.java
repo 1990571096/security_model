@@ -63,6 +63,16 @@ public class TaskDispatchConsumptionService {
         return mapper.releaseForRetry(messageId, claimToken, errorCode, now) == 1;
     }
 
+    /**
+     * A duplicate delivery must not leave a {@code processing} row behind when its original
+     * owner is already gone. Only an expired/absent claim is converted to a terminal success;
+     * an active claim belongs to the original delivery and is left untouched.
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean markDuplicateTerminal(String messageId, String errorCode, LocalDateTime now) {
+        return mapper.markDuplicateTerminal(messageId, errorCode, now) == 1;
+    }
+
     public long countExpiredProcessing(LocalDateTime now) {
         return mapper.countExpiredProcessing(now);
     }

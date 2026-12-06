@@ -184,6 +184,11 @@ public class TaskOutboxService {
         return mapper.oldestUnpublishedAt();
     }
 
+    /** Oldest row that is claimable right now, excluding rows still in backoff. */
+    public LocalDateTime oldestReadyAt(LocalDateTime now) {
+        return mapper.oldestReadyAt(now);
+    }
+
     public DispatchEvent readEvent(String payloadJson) {
         try {
             DispatchEvent event = objectMapper.readValue(payloadJson, DispatchEvent.class);

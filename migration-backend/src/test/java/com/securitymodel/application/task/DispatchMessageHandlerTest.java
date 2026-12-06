@@ -145,6 +145,32 @@ class DispatchMessageHandlerTest {
     }
 
     @Test
+    void duplicateDeliverySettlesAnOrphanedProcessingLedgerBeforeAck() {
+        when(outboxService.readEvent(anyString())).thenReturn(event());
+        when(consumptionService.claim(any(), anyString(), anyInt(), any()))
+                .thenReturn(new TaskDispatchConsumptionService.Claim(
+                        TaskDispatchConsumptionService.ClaimState.DUPLICATE, null, null));
+        when(consumptionService.markDuplicateTerminal(eq("m-1"), anyString(), any()))
+                .thenReturn(true);
+
+        assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
+        verify(consumptionService).markDuplicateTerminal(eq("m-1"), anyString(), any());
+        verify(coordinator, org.mockito.Mockito.never()).consume(any(), any());
+    }
+
+    @Test
+    void duplicateDeliveryKeepsOriginalDeliveryWhenLedgerSettlementFails() {
+        when(outboxService.readEvent(anyString())).thenReturn(event());
+        when(consumptionService.claim(any(), anyString(), anyInt(), any()))
+                .thenReturn(new TaskDispatchConsumptionService.Claim(
+                        TaskDispatchConsumptionService.ClaimState.DUPLICATE, null, null));
+        when(consumptionService.markDuplicateTerminal(eq("m-1"), anyString(), any()))
+                .thenThrow(new DataAccessResourceFailureException("db down"));
+
+        assertEquals(DispatchMessageHandler.Action.NO_ACK, handler.handle("{}", 0));
+    }
+
+    @Test
     void poisonPayloadIsRejected() {
         when(outboxService.readEvent(anyString())).thenThrow(new IllegalArgumentException("bad"));
         assertEquals(DispatchMessageHandler.Action.REJECT, handler.handle("{}", 0));

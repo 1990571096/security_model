@@ -93,12 +93,12 @@ public class DispatchMessageHandler {
         }
         if (processRegistry.isLocallyAccepted(event.taskId(), event.runId(), event.attempt())) {
             // The same JVM already owns a live execution for this attempt. ACK only this
-            // duplicate delivery: do not claim, do not write the original ledger terminal,
-            // and do not start a second Python. The original delivery still owns completion.
+            // duplicate delivery: do not claim, do not start a second Python. If the original
+            // ledger owner is already gone, settle the row so it cannot sit in processing.
             log.info("本地执行仍持有 attempt，重复投递直接 ACK: messageId={}, taskId={}, runId={}, attempt={}",
                     event.messageId(), event.taskId(), event.runId(), event.attempt());
             metrics.count(Event.DUPLICATE);
-            return Action.ACK;
+            return settleDuplicate(event);
         }
         TaskDispatchConsumptionService.Claim claim;
         try {
@@ -112,7 +112,7 @@ public class DispatchMessageHandler {
         }
         if (claim.state() == TaskDispatchConsumptionService.ClaimState.DUPLICATE) {
             metrics.count(Event.DUPLICATE);
-            return Action.ACK;
+            return settleDuplicate(event);
         }
         if (claim.state() == TaskDispatchConsumptionService.ClaimState.IN_PROGRESS) {
             // A processing row is not proof that work completed. If the Worker died after
@@ -196,6 +196,20 @@ public class DispatchMessageHandler {
                 || !AttemptTerminalState.matches(task, event.runId(), event.attempt())
                 ? DispatchConsumption.OUTCOME_STALE : DispatchConsumption.OUTCOME_UNCERTAIN;
         return terminal(event, claimToken, outcome, fallbackCode);
+    }
+
+    private Action settleDuplicate(DispatchEvent event) {
+        try {
+            consumptionService.markDuplicateTerminal(event.messageId(),
+                    "DISPATCH_DUPLICATE_DELIVERY", LocalDateTime.now());
+            return Action.ACK;
+        } catch (DataAccessException exception) {
+            // Do not ACK a duplicate whose ledger still says processing. Requeueing keeps
+            // the audit row from becoming an orphan when the DB is briefly unavailable.
+            log.warn("重复投递结算账本失败，保留未确认: messageId={}, reason={}",
+                    event.messageId(), exception.getMessage());
+            return Action.NO_ACK;
+        }
     }
 
     private Action terminal(DispatchEvent event, String claimToken, String outcome, String code) {

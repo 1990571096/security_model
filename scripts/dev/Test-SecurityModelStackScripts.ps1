@@ -15,7 +15,7 @@ Assert-True ($quoted -eq '"C:\path with space\security-model.jar"') "含空格�
 $plain = ConvertTo-ProcessArgument '-jar'
 Assert-True ($plain -eq '-jar') "普通参数被错误加引号: $plain"
 
-# 2) 默认值必须一致：无参数运行应落到 db + api，而不是被自身校验拒绝。
+# 2) 默认值必须一致：无参数运行应落到 rabbit + all（单 API + 单 Worker），而不是被自身校验拒绝。
 $tokens = $null
 $parseErrors = $null
 $startAst = [System.Management.Automation.Language.Parser]::ParseFile(
@@ -30,8 +30,8 @@ foreach ($parameter in $startAst.ParamBlock.Parameters) {
         $defaults[$name] = $parameter.DefaultValue.Extent.Text.Trim().Trim("'").Trim('"')
     }
 }
-Assert-True ($defaults['Mode'] -eq 'db') "Start 默认 Mode 不是 db: $($defaults['Mode'])"
-Assert-True ($defaults['Role'] -eq 'api') "Start 默认 Role 不是 api: $($defaults['Role'])"
+Assert-True ($defaults['Mode'] -eq 'rabbit') "Start 默认 Mode 不是 rabbit: $($defaults['Mode'])"
+Assert-True ($defaults['Role'] -eq 'all') "Start 默认 Role 不是 all: $($defaults['Role'])"
 
 # 3) 身份校验失败必须拒绝停止并保留 state。当前 pwsh 不是 java，且伪造 state 指向自己。
 $stateRoot = Join-Path ([IO.Path]::GetTempPath()) "security-model-scripttest-$PID"

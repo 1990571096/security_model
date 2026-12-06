@@ -1,5 +1,5 @@
 param(
-    [ValidateSet('db', 'rabbit')][string]$Mode = 'db',
+    [ValidateSet('db', 'rabbit')][string]$Mode = 'rabbit',
     [string]$SchemaName = 'security_model',
     [int]$ApiPort = 8100,
     [int]$WorkerPort = 8101,
@@ -19,7 +19,7 @@ param(
     [switch]$EnableDeepSeek,
     [string]$DeepSeekKeyFile = $env:DEEPSEEK_API_KEY_FILE,
     [int]$HealthTimeoutSeconds = 120,
-    [ValidateSet('all', 'api', 'worker')][string]$Role = 'api'
+    [ValidateSet('all', 'api', 'worker')][string]$Role = 'all'
 )
 
 $ErrorActionPreference = 'Stop'

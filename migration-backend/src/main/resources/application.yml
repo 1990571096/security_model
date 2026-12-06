@@ -39,8 +39,9 @@ mybatis-plus:
     default-statement-timeout: ${DB_STATEMENT_TIMEOUT_SECONDS:5}
 management:
   health:
-    # The default profile has no RabbitMQ; dispatch health is exposed by the
-    # admin-only /api/observability/dispatch endpoint instead.
+    # Keep the generic Rabbit health contributor off so an explicit db/api fallback can
+    # start without a broker. Rabbit mode reports dispatch readiness and consumer state
+    # through the admin-only /api/observability/dispatch endpoint.
     rabbit:
       enabled: false
   endpoints:
@@ -71,9 +72,10 @@ security-model:
   legacy:
     base-url: ${SECURITY_MODEL_LEGACY_BASE_URL:http://localhost:8000}
   dispatch:
-    # R4: db keeps the R3 in-process path; rabbit writes Outbox and lets a Worker execute.
-    # role=worker is only valid with mode=rabbit (validated at startup).
-    mode: ${SECURITY_MODEL_DISPATCH_MODE:db}
+    # Default delivery is the durable RabbitMQ path: API writes Outbox in the command
+    # transaction and one Worker executes. Explicit db/api keeps the in-process R3 path
+    # for local development and rollback; role=worker is only valid with mode=rabbit.
+    mode: ${SECURITY_MODEL_DISPATCH_MODE:rabbit}
     role: ${SECURITY_MODEL_DISPATCH_ROLE:api}
     # Persistent dispatch intent recovery (R3). Only intents older than the age threshold
     # are scanned; a pending intent older than the expiry is failed explicitly.
@@ -91,10 +93,14 @@ security-model:
       retry-delays-seconds: ${SECURITY_MODEL_DISPATCH_OUTBOX_RETRY_DELAYS_SECONDS:5,30,120}
     worker:
       consumption-claim-seconds: ${SECURITY_MODEL_DISPATCH_WORKER_CONSUMPTION_CLAIM_SECONDS:300}
+      # Declared broker read-back contract. R4.StartRabbit.ps1 sets consumer_timeout to
+      # 7200000 ms; the runbook compares this value with rabbitmqctl after startup.
+      broker-consumer-timeout-seconds: ${SECURITY_MODEL_DISPATCH_WORKER_BROKER_CONSUMER_TIMEOUT_SECONDS:7200}
       cancel-scan-interval-ms: ${SECURITY_MODEL_DISPATCH_WORKER_CANCEL_SCAN_INTERVAL_MS:2000}
       cancel-lookback-seconds: ${SECURITY_MODEL_DISPATCH_WORKER_CANCEL_LOOKBACK_SECONDS:3600}
       max-retries: ${SECURITY_MODEL_DISPATCH_WORKER_MAX_RETRIES:3}
       requeue-delay-ms: ${SECURITY_MODEL_DISPATCH_WORKER_REQUEUE_DELAY_MS:1000}
+      max-requeue-delay-ms: ${SECURITY_MODEL_DISPATCH_WORKER_MAX_REQUEUE_DELAY_MS:10000}
     rabbit:
       exchange: ${SECURITY_MODEL_DISPATCH_RABBIT_EXCHANGE:security-model.dispatch}
       queue: ${SECURITY_MODEL_DISPATCH_RABBIT_QUEUE:security-model.dispatch.worker}

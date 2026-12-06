@@ -25,7 +25,8 @@ class TaskRecoveryRunnerTest {
     private final TaskDispatchCoordinator dispatchCoordinator = mock(TaskDispatchCoordinator.class);
     private final DispatchRecoveryCoordinator coordinator = new DispatchRecoveryCoordinator(
             taskMapper, intentService, processRegistry, gpuLeaseService, dispatchCoordinator,
-            readinessGate, mock(TaskRuntimeMetrics.class), 30, 300, 20);
+            readinessGate, mock(TaskRuntimeMetrics.class), new DispatchRuntimePolicy("db", "api"),
+            null, null, 30, 300, 20);
     private final TaskRecoveryRunner recoveryRunner = new TaskRecoveryRunner(coordinator);
 
     @Test

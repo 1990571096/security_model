@@ -10,7 +10,8 @@ import java.util.Locale;
 public class DispatchMetrics {
     public enum Event {
         EXPIRED_CLAIMS, STALE_CLAIM, PUBLISH_RETRY, PUBLISH_DEAD,
-        DUPLICATE, DELAYED_RETRY, DELAYED_RETRY_FAILED, REQUEUE
+        PUBLISH_CONFIRMED, PUBLISH_UNROUTABLE, PUBLISH_NACK, PUBLISH_ERROR, PUBLISH_CONVERGENCE_FAILED,
+        DUPLICATE, DELAYED_RETRY, DELAYED_RETRY_FAILED, REQUEUE, REJECT, ACK, REDELIVERED
     }
 
     private final MeterRegistry registry;
@@ -30,10 +31,9 @@ public class DispatchMetrics {
         }
     }
 
-    public void publishDuration(long startedNanos, boolean confirmed) {
-        registry.timer("security_model_dispatch_publish_duration",
-                "result", confirmed ? "confirmed" : "failed")
+    /** {@code result} stays a closed set: confirmed, unroutable, nack, error. */
+    public void publishDuration(long startedNanos, String result) {
+        registry.timer("security_model_dispatch_publish_duration", "result", result)
                 .record(Duration.ofNanos(System.nanoTime() - startedNanos));
     }
-
 }

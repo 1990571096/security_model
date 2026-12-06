@@ -17,8 +17,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * Conditional dispatch and replay. Only the caller that wins
@@ -383,21 +381,6 @@ public class TaskDispatchCoordinator {
     }
     private String failureResult(Long taskId, String runId, Integer attempt,
                                  String errorCode, String reason) {
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("executor", "security-model-platform");
-        result.put("stage", "dispatch");
-        result.put("status", "failed");
-        result.put("task_id", taskId);
-        result.put("run_id", runId);
-        result.put("attempt", attempt);
-        result.put("error_code", errorCode);
-        result.put("failure_reason", com.securitymodel.application.task.TaskFailureMessages.forCode(errorCode));
-        result.put("finished_at", LocalDateTime.now().toString());
-        result.put("artifacts", Map.of());
-        try {
-            return objectMapper.writeValueAsString(result);
-        } catch (Exception exception) {
-            return "{\"status\":\"failed\",\"error_code\":\"" + errorCode + "\"}";
-        }
+        return TaskFailureResults.build(objectMapper, taskId, runId, attempt, errorCode, reason);
     }
 }

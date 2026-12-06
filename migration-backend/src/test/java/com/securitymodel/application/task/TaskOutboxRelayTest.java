@@ -26,10 +26,11 @@ class TaskOutboxRelayTest {
     private final DispatchRuntimePolicy policy = new DispatchRuntimePolicy("rabbit", "api");
     private final TaskOutboxService outboxService = mock(TaskOutboxService.class);
     private final DispatchTransport transport = mock(DispatchTransport.class);
-    private final TaskDispatchCoordinator dispatchCoordinator = mock(TaskDispatchCoordinator.class);
+    private final DispatchOutboxConvergenceService convergenceService =
+            mock(DispatchOutboxConvergenceService.class);
     private final DispatchMetrics metrics = mock(DispatchMetrics.class);
     private final TaskOutboxRelay relay = new TaskOutboxRelay(policy, outboxService, transport,
-            dispatchCoordinator, metrics, 5, 60, 3, "5,30,120");
+            convergenceService, metrics, 5, 60, 3, "5,30,120");
 
     @BeforeEach
     void ownClaim() {
@@ -106,8 +107,8 @@ class TaskOutboxRelayTest {
 
         assertEquals(0, relay.relayOnce());
         verify(outboxService).markDead(eq(outbox), anyString(), any());
-        verify(dispatchCoordinator, org.mockito.Mockito.never()).failAndAbandon(any(Long.class),
-                anyString(), anyInt(), anyString(), anyString());
+        verify(convergenceService, org.mockito.Mockito.never())
+                .markDeadAndConverge(any(), anyString(), anyString(), anyString());
     }
 
     @Test
@@ -131,24 +132,42 @@ class TaskOutboxRelayTest {
 
         assertEquals(0, relay.relayOnce());
         verify(outboxService).markDead(eq(exhausted), anyString(), any());
-        verify(dispatchCoordinator, org.mockito.Mockito.never()).failAndAbandon(any(Long.class),
-                anyString(), anyInt(), anyString(), anyString());
+        verify(convergenceService, org.mockito.Mockito.never())
+                .markDeadAndConverge(any(), anyString(), anyString(), anyString());
     }
 
     @Test
-    void unroutablePublishIsDeadImmediatelyAndConvergesTask() {
+    void unroutablePublishConvergesOutboxTaskAndIntentInOneTransaction() {
         DispatchOutbox outbox = outbox(1);
         when(outboxService.claimBatch(any(), anyString(), anyInt(), anyInt()))
                 .thenReturn(List.of(outbox));
         when(outboxService.readEvent("{}")).thenReturn(event());
         doThrow(new IllegalStateException("RABBIT_UNROUTABLE: 消息不可路由"))
                 .when(transport).publish(any(), eq("{}"));
-        when(outboxService.markDead(eq(outbox), anyString(), any())).thenReturn(true);
+        when(convergenceService.markDeadAndConverge(eq(outbox), anyString(),
+                eq("DISPATCH_PUBLISH_FAILED"), anyString()))
+                .thenReturn(new DispatchOutboxConvergenceService.ConvergenceResult(true, true, true));
 
         assertEquals(0, relay.relayOnce());
-        verify(outboxService).markDead(eq(outbox), anyString(), any());
-        verify(dispatchCoordinator).failAndAbandon(eq(11L), eq("run-1"), eq(1),
+        verify(convergenceService).markDeadAndConverge(eq(outbox), anyString(),
                 eq("DISPATCH_PUBLISH_FAILED"), anyString());
+        verify(outboxService, never()).markDead(any(), anyString(), any());
+    }
+
+    @Test
+    void unroutablePublishWithStaleClaimTokenDoesNotClaimConvergence() {
+        DispatchOutbox outbox = outbox(1);
+        when(outboxService.claimBatch(any(), anyString(), anyInt(), anyInt()))
+                .thenReturn(List.of(outbox));
+        when(outboxService.readEvent("{}")).thenReturn(event());
+        doThrow(new IllegalStateException("RABBIT_UNROUTABLE: 消息不可路由"))
+                .when(transport).publish(any(), eq("{}"));
+        when(convergenceService.markDeadAndConverge(eq(outbox), anyString(),
+                anyString(), anyString()))
+                .thenReturn(new DispatchOutboxConvergenceService.ConvergenceResult(false, false, false));
+
+        assertEquals(0, relay.relayOnce());
+        verify(metrics).count(DispatchMetrics.Event.STALE_CLAIM);
     }
 
     private DispatchOutbox outbox(int attempts) {

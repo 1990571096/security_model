@@ -1267,7 +1267,8 @@ class MySqlTaskPersistenceIT {
                 taskMapper, mock(TaskDispatchIntentService.class),
                 mock(OperationAuditService.class), mock(WorkerOwnershipProbe.class),
                 mock(GpuLeaseService.class), new SchedulingReadinessGate(),
-                mock(org.springframework.beans.factory.ObjectProvider.class));
+                mock(org.springframework.beans.factory.ObjectProvider.class),
+                3600, 300, 7200, 5000, 1000);
 
         TaskCommandException error = assertThrows(TaskCommandException.class,
                 () -> operations.replayDead("old-attempt-message"));

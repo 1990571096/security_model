@@ -18,7 +18,8 @@ class DispatchMessageListenerTest {
 
     private final DispatchMessageHandler handler = mock(DispatchMessageHandler.class);
     private final DispatchMetrics metrics = mock(DispatchMetrics.class);
-    private final DispatchMessageListener listener = new DispatchMessageListener(handler, metrics, 100);
+    private final DispatchMessageListener listener =
+            new DispatchMessageListener(handler, metrics, 100, 1000);
 
     @Test
     void negativeRetryHeaderIsRejectedToDeadLetterQueue() throws Exception {
