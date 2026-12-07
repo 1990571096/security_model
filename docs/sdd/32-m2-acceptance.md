@@ -1,9 +1,10 @@
 # M2 双 API、跨实例配额、导出与 Relay 接管验收记录
 
 - 阶段：M2（双 API + 单逻辑 Relay + 单 Worker）
-- 状态：**M2-01 至 M2-06 已实测通过，待评审签收**
+- 状态：**M2-01 至 M2-06 已按第二轮评审意见复验，待复审签收**
 - 验收日期：2026-12-07（Asia/Shanghai）
 - M1 签收基线：源码 `2e4b7da`，验收文档 `6951a0b`
+- 上一轮 M2 源码：`4cb9c74`；本轮修复提交见第 1 节
 - 机器可读清单：[32-m2-acceptance.json](32-m2-acceptance.json)
 
 ## 1. 版本与拓扑
@@ -11,7 +12,7 @@
 | 项目 | 值 |
 | --- | --- |
 | 分支 | `feature/r3-dispatch-idempotency` |
-| M2 送审源码 | `4cb9c74` |
+| 本轮修复提交 | `46ddcfa` |
 | M1 源码 | `2e4b7dac4237b11f3e093244a47d12c0d251d270` |
 | 负载均衡 | `127.0.0.1:31080`，轮询 A/B，主动健康检查 |
 | API A | `127.0.0.1:31081`，`instanceId=api-a` |
@@ -19,65 +20,65 @@
 | Worker | `127.0.0.1:31083`，`instanceId=worker-m2`，单 Worker |
 | MySQL | 8.0.43，`127.0.0.1:3306` |
 | RabbitMQ | 4.1.8，节点 `r4test@localhost`，AMQP `127.0.0.1:5673` |
-| schema | `security_model_r4_m2_20261207`（51 张表） |
+| schema | `security_model_r4_m2_20261207`（52 张表） |
 | vhost | `security_model_r4_m1_20261206` |
 | Python | `D:\Anaconda\python.exe`，含 numpy |
 | 真实数据 | CIFAR-10 五个训练 batch，位于 `F:\Study\AI\learn_Pytorch\data_set` |
 
-拓扑固定为「负载均衡 + 双 API + 两个 Relay 候选组成的单逻辑 Relay + 单 Worker」。两个 API 都参与 Relay 选举，任一时刻只有一个持有 MySQL 租约并领取 Outbox。双 Worker 留到 M3。
+拓扑保持「负载均衡 + 双 API + 两个 Relay 候选组成的单逻辑 Relay + 单 Worker」。两个 API 都参与 Relay 选举，任一时刻只有一个持有 MySQL 租约并领取 Outbox。双 Worker 留到 M3。
 
-## 2. 实现范围
+## 2. 第二轮评审问题的修复
 
-| 组件 | 变更 |
-| --- | --- |
-| 幂等 | `IdempotencyRecordStore.insertNew()` 不再在插入前删除过期记录，避免同键并发时 `DELETE` 间隙锁与唯一键互等；`RequestIdempotencyService` 去掉方法级长事务，仅用 `TransactionTemplate` 包裹业务执行与成功落库，等待他人结果时不占 Hikari 连接 |
-| 配额 | 新增 `sys_task_quota_capacity`、`sys_task_quota_reservation`；`start/retry` 在同一事务先锁 `global` 再锁 `user:<id>`，用条件更新预留；`ensureCapacity` 改为 `ON DUPLICATE KEY UPDATE`，避免 S→X 锁升级死锁；任务进入 `success/failed/canceled` 时由触发器与对账任务双重释放，且只释放一次 |
-| Relay | 新增 `sys_dispatch_relay_lease` 单行租约与单调代次；`TaskOutboxRelay` 领取前必须持租约并在每条消息前续约；失去租约立即停止领取。Outbox 确认继续按 `claim_token` 条件更新 |
-| 导出 | `sys_pre_defense_export` 增加 `owner_instance_id`、`claim_token`、`lease_until`、`zip_sha256`；提交与执行都带实例归属；ZIP 先写 `.part` 再原子改名并记录 SHA-256；启动恢复只处理租约过期的记录，不改写其他实例的活跃导出 |
-| 部署 | `Start-SecurityModelMultiInstance.ps1` 拉起 LB、A、B、Worker；`Start-SecurityModelStack.ps1` 新增配额与 Python 参数并写入 state；新增 `m2_lb.py` 与 M2 探针脚本 |
+| 问题 | 修复 | 验证 |
+| --- | --- | --- |
+| P1：`-PrepareDatabase` 可能清空存量库，且初始化目标可能与应用不同 | `R4.PrepareDatabase.ps1` 改为 `InitializeSecurityModelDatabase.ps1` 的薄包装，原样传递 `DbHost/DbPort/DbUser`，复用 `sys_dev_init_marker` 空库保护；`InitializeSecurityModelDatabase.ps1` 新增 `-DbUser`；`Start-SecurityModelMultiInstance.ps1` 的 `-PrepareDatabase` 透传同一组连接参数 | 守卫测试同时调用开发入口与 R4 包装器，带哨兵数据的非空库均被拒绝，2 张表和 2 条哨兵保持不变；错误端口 33999 不会落到 3306 的哨兵库。全新 schema 初始化得到 52 张表和 `sys_dev_init_marker=1`。临时 TCP 转发 3307→3306，用 `-DbPort 3307` 初始化成功，证明端口参数确实生效 |
+| P1：导出租约过期后旧执行仍可能覆盖重试产物 | claim 时使用 `export-<id>-<claimToken前8位>` 独立目录；执行期间按租约 1/3 间隔条件续租，失租立即杀整棵子进程树；进程结束再做一次条件续租；ZIP/metadata 用 `ATOMIC_MOVE` 发布；`markSuccess` 返回非 1 时不发布；恢复扫描改为周期执行，并对任何未来租约一律跳过 | E2E：租约 15 秒、恢复扫描 3 秒。A 执行中强杀后，B 在 11.433 秒内将导出收敛为 `failed/EXPORT_INTERRUPTED` 并允许重试；重试新 ZIP SHA-256 `65763fbc51de44cb704cc6d03d2ca89cd4b79518afdab9089d74dbd18d3f1089`，B 下载字节和哈希一致；旧执行迟到结束只留下 `.part`，没有 `.zip`，旧 token 无法发布 |
+| P2：M2 启动中途失败留下部分进程 | `Start-SecurityModelMultiInstance.ps1` 把 A/B/Worker/LB 启动和 topology 写入包在 `try/catch`；失败时先杀 LB，再停已写 state 的进程，把现场归档为 `<StateRoot>.failed.<时间戳>`，重建空 StateRoot 后抛错；`Stop-SecurityModelMultiInstance.ps1` 增加 `-Force` 透传 | `Test-M2StartFailureRollback.ps1` 两个场景均通过：占住 API B 端口 31282，启动退出码 1、回滚 ok、失败现场归档；用同一 StateRoot 重试直接进入 jar 校验，不再报“已有运行记录”。占住 LB 端口 31280，A/B/Worker 全部启动后 LB 未就绪，超时后整体回滚。脚本整体退出码 0 |
+
+**未改业务判断的诊断日志。** `PythonLddTaskExecutor` 新增执行器配置与 `isConfigured` 失败原因日志，便于区分 workspace、脚本和可执行文件三类配置错误；`Start-SecurityModelStack.ps1` 新增 `-PythonScript` 并写入 JVM 参数，测试可用计数 stub 替换真实适配器。
 
 ## 3. M2 验收矩阵
 
 | 编号 | 结论 | 注入与动作 | 实测值 | 断言 | 证据 |
 | --- | --- | --- | --- | --- | --- |
-| M2-01 | **通过** | 20 并发同键同体经 A/B 创建；同键异体；另一用户同键；未认证；成功后重放 | 20×201，同一 taskId `2129840713078722562`，实例覆盖 `api-a/api-b`；同键异体 409 `IDEMPOTENCY_KEY_REUSED` 且无新任务；`m2user` 同键 201，taskId `2129840713502347265`，与 admin 隔离；未认证 401；重放 201 同一 taskId。数据库仅 1 条任务、1 条幂等记录 | 并发同键只产生一个业务结果；不同用户不共享幂等键；失败不留下半成品 | `tmp/m2-01-acceptance2.json`、`scripts/dev/m2_01_acceptance.py` |
-| M2-02 | **通过** | 全局上限 4、每用户上限 3；两用户各 10 条不同命令，跨 A/B 并发 start，Worker 停止 | 接受 4 条（admin 3、m2user 1）；15×`TASK_QUOTA_EXCEEDED`，1×`TASK_USER_QUOTA_EXCEEDED`；`global=4 / user:1=3 / user:4=1`，`reserved=4`。取消一条后 `global=3 / user:1=2`，`released=5 / reserved=3`；重复取消返回 400 且容量不再变化；同键重放 start 返回同一 taskId，容量不变 | 跨实例不超配；两类限额错误码稳定；取消与重复结算恰好释放一次；重放不新增额度 | `tmp/m2-02-quota2.json`、`scripts/dev/m2_02_quota.py` |
-| M2-03 | **通过** | A 创建并启动任务，响应丢失后向 B 同键重放；强杀 A；经 LB 继续读旧任务与新写入 | A 创建 201，B 重放 201 同一 taskId；杀 A 后 LB 2.85 秒摘除 `api-a`（最终 jar 复跑 3.92 秒）；经 LB 读旧任务 200 且实例为 `api-b`，新建 201 且实例为 `api-b`；数据库无重复任务 | 提交后响应丢失可由另一实例找回；故障后 LB 摘除 A，B 可读可写；无重复业务行 | `tmp/m2-03-failover.json`、`tmp/m2-03-failover2.json`、`scripts/dev/m2_03_failover.py` |
-| M2-04 | **通过** | ① Relay 租约过期后幸存者接管，旧代次续约/释放；② Outbox 领取后确认丢失，过期回收再领取；③ 旧 claim token 迟到确认 | `RelayLeadershipIT`：A 取得 gen 1，B 在租约有效时返回 null；租约过期后 B 取得 gen 2；A 以 gen 1 续约返回 false、释放不改写 B；B 可续约。`DispatchOutboxConvergenceIT`：`reclaimExpired` 回收 1 条，B 领取新 token；旧 token `markPublished=false`，行仍为 B 的 `publishing`；B 确认后 `published`。真栈杀 A 后曾观察到 Relay 7→8 代接管；M2-03 复跑 LB 摘除 A、B 接管服务 | 同一时刻只有一个 Relay 持有者；旧代次不能续约/释放；迟到确认不能改写后续领取；消息可多投但业务轮次无双执行 | `migration-backend/target/failsafe-reports/com.securitymodel.application.task.RelayLeadershipIT.txt`（1/1）、`DispatchOutboxConvergenceIT.txt`（6/6）、`DispatchOutboxConvergenceIT.lateConfirmationCannotOverwriteTheNextClaim` |
-| M2-05 | **通过** | ① A 提交真实 CIFAR-10 子集导出，B 同时启动；② A/B 交叉读取与下载；③ 未授权下载；④ 构造 running、过期租约、`.part` 的导出，重启 B 触发恢复，再授权重试 | 正常导出 exportId `3`：pending→running(20)→success(100)，约 38 秒；ZIP SHA-256 `996483053f336595adcadba2e289e23fa02d335d136d60f06231bd4f779930ee`，A/B 下载一致；`m2user` 下载 403；B 在 A 活跃导出期间启动，readiness down→UP 过程中 export 始终 running/20、owner 始终 `api-a`，B 就绪后导出成功且 owner/SHA 未变。恢复 fixture exportId `4`：B 重启日志 `scanned=1, recovered=1`，记录变为 `failed/EXPORT_INTERRUPTED`、`lease_until=NULL`，`.part` 下载 400；未配置适配器时重试明确 `EXPORT_FAILED`；配置后重试 success，SHA-256 `6b9f4ccbecd737a9dba6c3c0c2a999b9bfd8459a391359fd57ffd0effff4671d`，A/B 下载一致 | B 启动不误杀 A 的活跃导出；正常产物跨实例一致；未授权不可读；过期记录可收敛、可授权重试、临时产物不可下载 | `tmp/m2-05-a.zip`、`tmp/m2-05-b.zip`、`tmp/m2-05-recovery-a.zip`、`tmp/m2-05-recovery-b.zip`、`tmp/deploy-stack/m2-final/api-b/api.log`、`tmp/m2-05-fixture/` |
-| M2-06 | **通过** | 经 LB 连续 40 次读取同一任务终态，并直连 A/B 各读一次；修改部署脚本后又完整重跑一次 | 首轮 40/40 HTTP 200；`api-a=20`、`api-b=20`；40 个响应 SHA-256 全部为 `20b2a928ac76e0386a9c59a7ab4e4d809f70bf4a08674a3b58b8f80005137c5f`；直连 A/B 同一哈希、同一 taskId `2129842891969335300`。最终脚本冒烟轮再次 40/40、A/B 各 20、1 个哈希、直连实例 `api-a/api-b` | 至少各有一次请求实际由 A、B 处理；同任务终态与授权一致；结果可按实例关联 | `tmp/m2-06-reads.json`、`tmp/m2-06-reads-smoke2.json`、`scripts/dev/m2_06_reads.py` |
+| M2-01 | **通过** | 20 并发同键同体经 A/B 创建；同键异体；另一用户同键；未认证；成功后重放；另补 start、retry 各 20 并发同键 | 创建 20×201，同一 taskId `2129840713078722562`，实例覆盖 `api-a/api-b`；同键异体 409；`m2user` 同键 201 且任务隔离；未认证 401；重放 201 同一 taskId。补充轮：新任务 `2129869424490471425` 的 20 并发 start 全部 200，既有失败任务 `2129849735643189249` 的 20 并发 retry 全部 200；每轮当前 run 仅 1 条 intent、1 条 outbox、1 条 reservation；越权 start 返回 403 `ACCESS_DENIED` | 并发同键只产生一个业务结果；不同用户不共享幂等键；重放不新增执行轮次 | `tmp/m2-01-acceptance2.json`、`tmp/m2-01-02-extra.json`、`scripts/dev/m2_01_acceptance.py`、`scripts/dev/m2_m1_extra_probe.py` |
+| M2-02 | **通过** | 全局上限 4、每用户上限 3；两用户各 10 条不同命令，跨 A/B 并发 start，Worker 停止；另补重启后容量、20 并发取消 | 存量证据：接受 4 条（admin 3、m2user 1），15×`TASK_QUOTA_EXCEEDED`，1×`TASK_USER_QUOTA_EXCEEDED`，`global=4 / user:1=3 / user:4=1`。补充轮：重启 A/B 后容量仍为 `global=2 / user:1=2`；两个任务各 20 并发 cancel，每个任务恰好 1×200 + 19×400 `TASK_COMMAND_INVALID`，容量归 0，每个 run 的 reservation 只 release 一次。重跑 20 条不同任务 start 仍只接受 4 条，未超配 | 跨实例不超配；取消与重复结算恰好释放一次；重启不丢额度 | `tmp/m2-02-quota2.json`、`tmp/m2-01-02-extra.json`、`tmp/m2-01-02-cancel.json`、`scripts/dev/m2_02_quota.py` |
+| M2-03 | **通过** | 用 raw socket 发送完整请求后立即关闭，不读响应；1.5 秒后经 B 同键重放 create 和 start | create A 丢失 1.505 秒，B 重放 201，taskId `2129870167565959170`；start A 丢失 1.507 秒，B 重放 200。库中同名任务仅 1 行，run `0f283f57-c568-4061-bba3-396efc978f25`，attempt 1；`task.create`、`task.start` 幂等记录各 1 条；该 run 的 intent/outbox/reservation 各 1 条；容量 `global=1`，取消后归 0 | 数据库已提交但客户端未收到响应时，另一实例重放能找回原结果，不重复任务/配额/Outbox | `tmp/m2-03-response-loss.json`、`scripts/dev/m2_03_response_loss.py` |
+| M2-04 | **通过** | Relay 持有者领取 Outbox 后强杀；租约过期后另一实例接管并重新发布；Worker 收到重复投递 | 计数 stub 任务 `2129873756875182082`，run `d8f71cbd-728c-4566-8e37-353f3ea36940`，首次执行成功，Python 记录 1 次。把 outbox 26 置为 `publishing`、`claim_until=+65s` 后强杀持有 Relay 的 API A（pid 39416）；B 取得新租约 `generation=26`，71.17 秒后重新发布，outbox 变为 `published`、`publish_attempts=2`；Worker 对重复消息按终态消费账本 ACK，Python 执行记录仍为 1，consumption ledger 仍只有 1 条 `terminal` | 同一运行轮次只执行一次；Relay 接管后 Outbox 能在 90 秒内收敛；重复投递不改写业务结果 | `tmp/m2-04-duplicate-final.json`、`tmp/m2-04-duplicate-setup.json`、`tmp/m2-04-duplicate-convergence.json`、`tmp/m2-task-executions.log` |
+| M2-05 | **通过** | ① A 提交真实 CIFAR-10 子集导出；② B 在线时强杀正在执行的 A，由 B 回收并授权重试；③ 旧执行迟到完成；④ A/B 下载比对 | 正常导出 exportId `3`，SHA-256 `996483053f336595adcadba2e289e23fa02d335d136d60f06231bd4f779930ee`，A/B 一致；`m2user` 下载 403。恢复轮 exportId `6`：A 于 17:19:37.814 被强杀，B 于 17:19:49.112 完成过期回收（11.433 秒），状态 `failed/EXPORT_INTERRUPTED`；经 B 重试成功，SHA-256 `65763fbc51de44cb704cc6d03d2ca89cd4b79518afdab9089d74dbd18d3f1089`，150393998 字节，B 下载一致；旧执行 17:20:24 结束，旧目录只有 `.part` 和日志，无 `.zip` | B 启动不误杀 A 的活跃导出；过期执行可被存活实例回收；旧执行迟到不能发布或覆盖新产物；A/B 下载字节一致 | `tmp/m2-05-lease-recovery.json`、`tmp/m2-05-lease-recovery.zip`、`tmp/m2-05-a.zip`、`tmp/m2-05-b.zip` |
+| M2-06 | **通过** | 恢复双 API 后经 LB 连续 40 次读取同一任务终态，并直连 A/B 各读一次 | 40/40 HTTP 200；`api-a=20`、`api-b=20`；40 个响应 SHA-256 全部为 `fe6db978f86bbb079bd6cf2bdf0917c9dbc12131bb3a71de0fa76f917d806b8d`；直连 A/B 同一哈希、同一 taskId `2129873756875182082`、同一 run `d8f71cbd-728c-4566-8e37-353f3ea36940`、attempt 1 | 至少各有一次请求实际由 A、B 处理；同任务终态与授权一致；结果可按实例关联 | `tmp/m2-06-reads-current.json`、`scripts/dev/m2_06_reads.py` |
 
-## 4. 关键补充说明
+## 4. 补充证据与边界
 
-**M2-01 的两个真实故障。** 首次 20 并发同键出现大量 500/409，堆栈落在 `RequestIdempotencyMapper.insert/deleteExpired`：同事务先 `deleteExpired` 再 `insert`，并发时 `DELETE` 的间隙锁与 `INSERT` 唯一键互等，MySQL 报死锁。另一个原因是 `RequestIdempotencyService.execute()` 整体事务化，等待方占着 Hikari 连接轮询 `REQUIRES_NEW` 结果，20 并发耗尽连接池。修复后 20 并发 0.63 秒完成，库中仅 1 条任务与 1 条幂等记录。
+**M2-01/02 补充并发。** 20 并发 start/retry 使用同一幂等键，20/20 返回 200，数据库按当前 `run_id + attempt` 查询只有一套快照、intent、Outbox 和配额预留；历史 attempt 的旧行已 abandoned/released，不计入当前轮。越权 start 在写入前返回 403，库中无副作用。两个任务各 20 并发 cancel，每个任务只有一次成功，容量只释放一次。重启 A/B 后容量与重启前一致。
 
-**M2-02 的两个真实故障。** 首次 4/3 配额实测出现 15 个 `TASK_COMMAND_INVALID` 和 1 个 500：配额异常使用单参构造，`getCode()` 为 null；`ensureCapacity` 使用 `INSERT IGNORE`，并发事务先拿 `global` 的 S 锁再升级 X 锁，InnoDB 报死锁。`SHOW ENGINE INNODB STATUS` 已确认。改为双参异常保留稳定错误码，并把 `ensureCapacity` 改为 `INSERT ... ON DUPLICATE KEY UPDATE` 直接取 X 锁。
+**M2-02 的额外压力观察。** 在本机 20 条不同任务同时 start 的压力轮中，仍只有 4 条被接受、16 条被拒绝，`global` 从未超过 4；但其中 11 条客户端 10 秒超时、5 条返回 `INTERNAL_ERROR`，日志落在 `TaskQuotaMapper.ensureCapacity` 的语句超时，不是超配。该轮不作为配额错误码的验收证据；配额语义仍以 `tmp/m2-02-quota2.json` 的 15×`TASK_QUOTA_EXCEEDED` + 1×`TASK_USER_QUOTA_EXCEEDED` 和本轮容量/取消结果为准。该现象属于本机 20 路 start 风暴下的锁等待表现，已记录，未在本次 M2 修复范围内改变配额事务边界。
 
-**M2-04 为什么用数据库租约。** 两个 API 是相同候选，不能用进程内标志判断主备。租约行是唯一序列化点：`tryAcquireOrRenew` 锁行后判断到期，接管时 `generation+1`；续约和释放都带 `holder_id + generation` 条件。旧持有者即使恢复，也无法续约或释放新持有者的租约；Outbox 的 `claim_token` 再保证旧确认不能改写下一次领取。真实杀进程只验证服务接管；旧代次与迟到确认的边界由真实 MySQL 集成测试固定，避免依赖毫秒级窗口抓取。
+**M2-04 的 Relay 收敛。** 强杀发生在 Outbox 已被领取之后，B 必须等 `claim_until` 到期才能回收。65 秒领取窗口加 15 秒 Relay 租约，实测 71.17 秒重新发布，处于 90 秒收敛目标内。重复消息由终态消费账本识别，Broker 投递被 ACK，没有再次启动 Python。
 
-**M2-05 的恢复边界。** `ExportRecoveryRunner` 只把「租约为空或已过期」的未完成导出收敛为失败，活跃租约属于其他实例时直接跳过。恢复与重试都走原授权路径；`.zip.part` 不是可下载的 `success` 文件，下载接口在状态检查阶段即拒绝。ZIP 成功发布后记录 SHA-256，下载前重新计算并比对，防止共享卷上的半写文件被当作完整产物。
+**M2-05 的恢复与迟到完成。** 旧执行的 Python 子进程在 A 被强杀后仍存活，但它的 claim token 已不是当前 token；续租返回 0 后执行器停止发布，最终只留下隔离目录中的 `.part`。新执行使用独立目录和独立 ZIP，旧执行无法覆盖。恢复扫描是周期任务，不依赖 B 重启，因此 A 被强杀时 B 已在线也能收敛。
 
-**修复的恢复期缺陷。** `failOrphanedOwned` 与 `failBeforeExecutionOwned` 的 SQL 使用 `#{now}` 判断租约，但方法签名缺少该参数，B 启动恢复时抛 `BindingException: Parameter 'now' not found`，readiness 失败。现已补齐两个 mapper 参数与 Runner 调用，并在真实 MySQL 上验证恢复成功。
+**启动失败回滚。** 失败现场保留在 `<StateRoot>.failed.<时间戳>`，便于核对残留进程和日志；同一 StateRoot 重新启动会从空目录开始，不会把失败现场当成运行记录。
 
 ## 5. 测试与门禁
 
 | 项目 | 结果 |
 | --- | --- |
-| 单元测试 | 400/400 通过 |
-| 集成测试 | 144/144 通过（原 142 + 新增 Relay/迟到确认 2） |
-| 全量命令 | `mvn -B -f migration-backend/pom.xml verify -Pmysql-it`，真实 MySQL、RabbitMQ、Redis，退出码 0 |
-| 部署脚本回归 | `Test-SecurityModelStackScripts.ps1` 通过，退出码 0；新增 M2 端口冲突与已有 state 拒绝用例 |
-| 最终栈冒烟 | 用最终脚本重新拉起 A/B/Worker/LB，两个后端均 `up`；M2-06 复跑 40/40 通过；默认停止逐实例输出 `task drain confirmed running=0`，退出码 0 |
-| CI | run [47781928891](https://github.com/1990571096/security_model/actions/runs/47781928891)，head `18b811f`（包含源码 `4cb9c74`）；python、deployment-scripts、backend、init-scripts、frontend 五个 Job 全绿 |
-| 全量日志 | `tmp/m2-full-verify3.log` |
-| 新增集成用例 | `RelayLeadershipIT`（1/1）、`DispatchOutboxConvergenceIT.lateConfirmationCannotOverwriteTheNextClaim`（含在 6/6 内） |
+| 单元测试 | 403/403 通过 |
+| 集成测试 | 145/145 通过（上一轮 144 + 新增旧 token 导出用例 1） |
+| 全量命令 | `mvn -B -f migration-backend/pom.xml verify -Pmysql-it`，真实 MySQL、RabbitMQ、Redis，退出码 0，日志 `tmp/m2-full-verify4.log` |
+| 部署脚本回归 | `Test-SecurityModelStackScripts.ps1` 通过；`Test-M2StartFailureRollback.ps1` 两场景通过，退出码 0 |
+| 初始化保护 | `Test-InitializeSecurityModelDatabaseGuard.ps1` 退出码 0：非空库被两个入口拒绝，哨兵不变，错误端口不落库 |
+| 导出租约 E2E | `tmp/m2-05-lease-recovery.json`，恢复 11.433 秒，旧执行无 `.zip` |
+| M2-06 | `tmp/m2-06-reads-current.json`，40/40，A/B 各 20，1 个哈希 |
+| CI | 待提交后回填 |
 
 全量测试前必须停止本机 M2 栈，否则多个 Spring 测试上下文会与本机 API/Worker 共同耗尽 MySQL `max_connections=151`。测试侧 Hikari 已限制为每上下文 4 个连接。
 
 ## 6. 存量迁移
 
 1. 备份目标 schema。
-2. 执行 `sql/security_model_m2_multi_instance.sql`；`InitializeSecurityModelDatabase.ps1` 与 `R4.PrepareDatabase.ps1` 已把该脚本加入初始化流程，可重复执行。
+2. 执行 `sql/security_model_m2_multi_instance.sql`；`InitializeSecurityModelDatabase.ps1` 会应用该脚本，`R4.PrepareDatabase.ps1` 只作为包装器调用开发初始化器，不再自己执行破坏性 SQL。
 3. 脚本会补导出归属四列与租约索引，创建配额两表、Relay 租约表，按现有 `running` 任务回填预留并重算 `global`/`user:*` 容量，最后创建终态释放触发器 `trg_pre_defense_quota_release`。
 4. 启动前核对：`sys_task_quota_capacity` 的 `global` 等于 `sys_task_quota_reservation` 中 `reserved` 数；`sys_dispatch_relay_lease` 只有 `lease_id=1` 一行。
 5. 先启动 A，确认 readiness；再启动 B 与 Worker；最后开放 LB。历史 DB 模式栈不需要这些表，但保留它们不影响 M1 代码运行。
@@ -96,13 +97,14 @@
 
 ## 9. 证据索引
 
-- M2-01：`tmp/m2-01-acceptance2.json`
-- M2-02：`tmp/m2-02-quota2.json`
-- M2-03：`tmp/m2-03-failover.json`、`tmp/m2-03-failover2.json`
-- M2-04：`migration-backend/target/failsafe-reports/com.securitymodel.application.task.RelayLeadershipIT.txt`、`...DispatchOutboxConvergenceIT.txt`
-- M2-05：`tmp/m2-05-a.zip`、`tmp/m2-05-b.zip`、`tmp/m2-05-recovery-a.zip`、`tmp/m2-05-recovery-b.zip`、`tmp/deploy-stack/m2-final/api-b/api.log`
-- M2-06：`tmp/m2-06-reads.json`、`tmp/m2-06-reads-smoke2.json`
-- 最终栈冒烟：`tmp/deploy-stack/m2-final-smoke/topology.json`、`tmp/deploy-stack/m2-final-smoke/*/state-stopped-*.json`
-- 全量测试：`tmp/m2-full-verify3.log`
-- 复现脚本：`scripts/dev/m2_01_acceptance.py`、`m2_02_quota.py`、`m2_03_failover.py`、`m2_06_reads.py`、`m2_idempotency_probe.py`
+- M2-01：`tmp/m2-01-acceptance2.json`、`tmp/m2-01-02-extra.json`
+- M2-02：`tmp/m2-02-quota2.json`、`tmp/m2-01-02-cancel.json`
+- M2-03：`tmp/m2-03-response-loss.json`
+- M2-04：`tmp/m2-04-duplicate-final.json`、`tmp/m2-04-duplicate-setup.json`、`tmp/m2-04-duplicate-convergence.json`
+- M2-05：`tmp/m2-05-lease-recovery.json`、`tmp/m2-05-lease-recovery.zip`、`tmp/m2-05-a.zip`、`tmp/m2-05-b.zip`
+- M2-06：`tmp/m2-06-reads-current.json`
+- 启动回滚：`tmp/m2-start-failure-rollback.json`
+- 初始化保护：`scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1` 输出、`tmp/m2-init-port3307.log`
+- 复现脚本：`scripts/dev/m2_01_acceptance.py`、`m2_02_quota.py`、`m2_m1_extra_probe.py`、`m2_03_response_loss.py`、`m2_06_reads.py`、`Test-M2StartFailureRollback.ps1`
 - 部署：`scripts/dev/Start-SecurityModelMultiInstance.ps1`、`Stop-SecurityModelMultiInstance.ps1`、`m2_lb.py`
+

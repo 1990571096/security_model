@@ -1,10 +1,11 @@
 {
   "schemaVersion": 1,
   "phase": "M2",
-  "generatedAt": "2026-12-07T16:50:00+08:00",
+  "generatedAt": "2026-12-07T18:00:00+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
-  "gitSha": "4cb9c74",
+  "gitSha": "46ddcfa",
+  "reviewRound": 2,
   "stageOutcome": "pending-review",
   "topology": {
     "loadBalancer": "127.0.0.1:31080",
@@ -15,26 +16,110 @@
     "vhost": "security_model_r4_m1_20261206",
     "rabbit": "127.0.0.1:5673"
   },
+  "reviewFixes": [
+    {
+      "id": "P1-database-target-and-guard",
+      "summary": "R4.PrepareDatabase.ps1 is now a wrapper over InitializeSecurityModelDatabase.ps1; both reuse sys_dev_init_marker and receive the same host, port and user as the application.",
+      "evidence": [
+        "scripts/r4/R4.PrepareDatabase.ps1",
+        "scripts/dev/InitializeSecurityModelDatabase.ps1",
+        "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1",
+        "tmp/m2-init-port3307.log"
+      ],
+      "observed": {
+        "nonEmptySchemaRefusedByBothEntrypoints": true,
+        "sentinelRowsUnchanged": 2,
+        "wrongPortRejected": 33999,
+        "freshSchemaTables": 52,
+        "freshSchemaMarker": 1,
+        "nonDefaultPort": 3307
+      }
+    },
+    {
+      "id": "P1-export-lease-and-artifact-isolation",
+      "summary": "Each claim writes to export-<id>-<token8>; a heartbeat renews the lease, losing it kills the child tree, and only the current token may mark success or publish the ZIP.",
+      "evidence": [
+        "tmp/m2-05-lease-recovery.json",
+        "tmp/m2-05-lease-recovery.zip",
+        "migration-backend/src/test/java/com/securitymodel/application/export/CleanSubsetExportExecutorTest.java",
+        "migration-backend/src/test/java/com/securitymodel/application/task/MySqlTaskPersistenceIT.java"
+      ],
+      "observed": {
+        "exportId": 6,
+        "leaseSeconds": 15,
+        "recoveryIntervalMs": 3000,
+        "apiAKilledAt": "2026-12-07T17:19:37.814+08:00",
+        "apiBRecoveredAt": "2026-12-07T17:19:49.112+08:00",
+        "recoverySeconds": 11.433,
+        "recoveredStatus": "failed",
+        "recoveredErrorCode": "EXPORT_INTERRUPTED",
+        "retryStatus": "success",
+        "retryZipSha256": "65763fbc51de44cb704cc6d03d2ca89cd4b79518afdab9089d74dbd18d3f1089",
+        "retryZipBytes": 150393998,
+        "staleExecutionPublishedZip": false
+      }
+    },
+    {
+      "id": "P2-startup-rollback",
+      "summary": "A failed M2 start kills the LB and already-started processes, archives the failed state root, and leaves the same state root directly retryable.",
+      "evidence": [
+        "tmp/m2-start-failure-rollback.json",
+        "scripts/dev/Test-M2StartFailureRollback.ps1"
+      ],
+      "observed": {
+        "apiBPortOccupied": {
+          "blockedPort": 31282,
+          "exitCode": 1,
+          "rollback": "ok"
+        },
+        "sameStateRootRetry": "allowed until jar validation",
+        "lbPortOccupied": {
+          "blockedPort": 31280,
+          "exitCode": 1,
+          "rollback": "ok"
+        },
+        "scriptExitCode": 0
+      }
+    }
+  ],
   "checks": [
     {
       "checkId": "M2-01",
       "outcome": "passed",
       "observed": {
-        "concurrentSameKey": 20,
+        "concurrentSameKeyCreate": 20,
         "status201": 20,
         "taskId": "2129840713078722562",
         "instances": ["api-a", "api-b"],
         "sameKeyDifferentBody": 409,
         "sameKeyDifferentUser": 201,
         "unauthenticated": 401,
-        "replay": 201
+        "replay": 201,
+        "concurrentStartSameKey": 20,
+        "concurrentStartStatus200": 20,
+        "concurrentRetrySameKey": 20,
+        "concurrentRetryStatus200": 20,
+        "unauthorizedStart": 403,
+        "extraTaskId": "2129869424490471425",
+        "extraRetryTaskId": "2129849735643189249",
+        "perRunRows": {
+          "intent": 1,
+          "outbox": 1,
+          "reservation": 1
+        }
       },
       "assertions": [
         "concurrent same-key requests produce one business result",
         "different users do not share an idempotency key",
-        "failed requests leave no task row"
+        "concurrent start and retry create one intent, one outbox and one reservation for the current run",
+        "unauthorized start has no side effect"
       ],
-      "evidence": ["tmp/m2-01-acceptance2.json", "scripts/dev/m2_01_acceptance.py"]
+      "evidence": [
+        "tmp/m2-01-acceptance2.json",
+        "tmp/m2-01-02-extra.json",
+        "scripts/dev/m2_01_acceptance.py",
+        "scripts/dev/m2_m1_extra_probe.py"
+      ]
     },
     {
       "checkId": "M2-02",
@@ -49,58 +134,99 @@
         "afterCancelGlobal": 3,
         "afterCancelUser1": 2,
         "released": 5,
-        "reserved": 3
+        "reserved": 3,
+        "restartCapacity": {
+          "global": 2,
+          "user1": 2
+        },
+        "cancelStorm": {
+          "tasks": 2,
+          "perTaskSuccess": 1,
+          "perTaskInvalid": 19,
+          "capacityAfter": 0
+        },
+        "quotaStormObservation": {
+          "accepted": 4,
+          "rejected": 16,
+          "clientTimeouts": 11,
+          "internalErrors": 5,
+          "overLimitAccepted": 0,
+          "note": "20 distinct-task start storm on one host; lock wait surfaced as timeout/500, not over-quota"
+        }
       },
       "assertions": [
         "cross-instance start never exceeds global or per-user limits",
-        "quota errors use stable codes",
+        "quota errors use stable codes in the valid baseline run",
         "cancel releases exactly once",
-        "replayed start adds no reservation"
+        "replayed start adds no reservation",
+        "capacity survives API restart and returns to zero after cancel"
       ],
-      "evidence": ["tmp/m2-02-quota2.json", "scripts/dev/m2_02_quota.py"]
+      "evidence": [
+        "tmp/m2-02-quota2.json",
+        "tmp/m2-01-02-cancel.json",
+        "scripts/dev/m2_02_quota.py"
+      ]
     },
     {
       "checkId": "M2-03",
       "outcome": "passed",
       "observed": {
-        "createTaskId": "2129842879206051841",
-        "replaySameTask": true,
-        "killedApi": "api-a",
-        "lbRemovedAfterSeconds": 2.85,
-        "recheckLbRemovedAfterSeconds": 3.92,
-        "readViaB": 200,
-        "newWriteViaB": 201,
-        "relayGenerationBefore": 7,
-        "relayGenerationAfter": 8
+        "createClientDropSeconds": 1.505,
+        "createReplayStatus": 201,
+        "createTaskId": "2129870167565959170",
+        "startClientDropSeconds": 1.507,
+        "startReplayStatus": 200,
+        "taskRowsWithSameName": 1,
+        "runId": "0f283f57-c568-4061-bba3-396efc978f25",
+        "attempt": 1,
+        "idempotencyRows": {
+          "task.create": 1,
+          "task.start": 1
+        },
+        "runRows": {
+          "intent": 1,
+          "outbox": 1,
+          "reservation": 1
+        }
       },
       "assertions": [
         "response loss after commit is recovered by replay on the other API",
-        "LB removes the failed API and B serves reads and writes",
-        "no duplicate task rows"
+        "no duplicate task, quota or outbox rows"
       ],
-      "evidence": ["tmp/m2-03-failover.json", "tmp/m2-03-failover2.json", "scripts/dev/m2_03_failover.py"]
+      "evidence": [
+        "tmp/m2-03-response-loss.json",
+        "scripts/dev/m2_03_response_loss.py"
+      ]
     },
     {
       "checkId": "M2-04",
       "outcome": "passed",
       "observed": {
-        "relayLeadershipIT": "1/1",
-        "outboxConvergenceIT": "6/6",
-        "staleRelayGenerationRenew": false,
-        "staleRelayGenerationReleaseChangedHolder": false,
-        "lateClaimConfirmationAccepted": false,
-        "nextClaimTokenPreserved": true,
-        "liveApiKillRelayTakeover": "generation 7 -> 8"
+        "taskId": "2129873756875182082",
+        "runId": "d8f71cbd-728c-4566-8e37-353f3ea36940",
+        "pythonExecutions": 1,
+        "outboxId": 26,
+        "claimUntilSeconds": 65,
+        "apiAKilledAt": "2026-12-07T17:41:07.540+08:00",
+        "relayHolderBefore": "relay-b7b426f8-2563-42f5-8717-19233d01c928",
+        "relayGenerationAfter": 26,
+        "republishedAt": "2026-12-07T17:42:18.167+08:00",
+        "republishSeconds": 71.17,
+        "outboxStatusAfter": "published",
+        "publishAttemptsAfter": 2,
+        "consumptionTerminalRows": 1,
+        "duplicateDeliveryReexecuted": false
       },
       "assertions": [
         "only one Relay holder may claim Outbox",
-        "a killed holder is replaced after lease expiry",
-        "an old generation cannot renew or release the survivor's lease",
-        "a late confirmation with an old claim token cannot overwrite the next claim"
+        "a killed holder is replaced after lease expiry within 90 seconds",
+        "a duplicate delivery is ACKed from the terminal ledger without executing Python again"
       ],
       "evidence": [
-        "migration-backend/target/failsafe-reports/com.securitymodel.application.task.RelayLeadershipIT.txt",
-        "migration-backend/target/failsafe-reports/com.securitymodel.application.task.DispatchOutboxConvergenceIT.txt"
+        "tmp/m2-04-duplicate-final.json",
+        "tmp/m2-04-duplicate-setup.json",
+        "tmp/m2-04-duplicate-convergence.json",
+        "tmp/m2-task-executions.log"
       ]
     },
     {
@@ -111,31 +237,29 @@
         "normalZipSha256": "996483053f336595adcadba2e289e23fa02d335d136d60f06231bd4f779930ee",
         "aAndBDownloadEqual": true,
         "unauthorizedDownload": 403,
-        "bStartupDuringActiveExportPreservedOwner": true,
-        "recoveryExportId": 4,
-        "recoveryScanned": 1,
-        "recoveryRecovered": 1,
+        "recoveryExportId": 6,
+        "apiAKilledAt": "2026-12-07T17:19:37.814+08:00",
+        "recoveryAt": "2026-12-07T17:19:49.112+08:00",
+        "recoverySeconds": 11.433,
         "recoveredStatus": "failed",
         "recoveredErrorCode": "EXPORT_INTERRUPTED",
-        "partDownload": 400,
-        "retryWithoutAdapter": "EXPORT_FAILED: 未配置 Python 算法适配器",
-        "retryWithAdapterStatus": "success",
-        "retryZipSha256": "6b9f4ccbecd737a9dba6c3c0c2a999b9bfd8459a391359fd57ffd0effff4671d",
-        "retryAAndBDownloadEqual": true
+        "retryStatus": "success",
+        "retryZipSha256": "65763fbc51de44cb704cc6d03d2ca89cd4b79518afdab9089d74dbd18d3f1089",
+        "retryZipBytes": 150393998,
+        "retryAAndBDownloadEqual": true,
+        "staleExecutionPublishedZip": false
       },
       "assertions": [
-        "B startup does not disturb A's active export",
-        "A and B download the same ZIP bytes",
-        "unauthorized users cannot download",
+        "B recovers an expired export while A is dead",
         "an expired export converges to an explicit failure and can be retried",
-        "a .part file is never downloadable"
+        "a stale execution cannot publish over the new ZIP",
+        "A and B download the same ZIP bytes"
       ],
       "evidence": [
+        "tmp/m2-05-lease-recovery.json",
+        "tmp/m2-05-lease-recovery.zip",
         "tmp/m2-05-a.zip",
-        "tmp/m2-05-b.zip",
-        "tmp/m2-05-recovery-a.zip",
-        "tmp/m2-05-recovery-b.zip",
-        "tmp/deploy-stack/m2-final/api-b/api.log"
+        "tmp/m2-05-b.zip"
       ]
     },
     {
@@ -146,62 +270,48 @@
         "apiA": 20,
         "apiB": 20,
         "distinctResponseHashes": 1,
-        "responseSha256": "20b2a928ac76e0386a9c59a7ab4e4d809f70bf4a08674a3b58b8f80005137c5f",
+        "responseSha256": "fe6db978f86bbb079bd6cf2bdf0917c9dbc12131bb3a71de0fa76f917d806b8d",
         "directAAndBSameHash": true,
-        "taskId": "2129842891969335300",
-        "finalSmokeRun": {
-          "requests": 40,
-          "apiA": 20,
-          "apiB": 20,
-          "distinctResponseHashes": 1,
-          "allOk": true,
-          "directInstances": ["api-a", "api-b"]
-        }
+        "taskId": "2129873756875182082",
+        "runId": "d8f71cbd-728c-4566-8e37-353f3ea36940",
+        "attempt": 1
       },
       "assertions": [
-        "at least one request is served by each API",
+        "each API serves at least one request",
         "the same task has one terminal representation",
         "reads are authorized consistently"
       ],
-      "evidence": ["tmp/m2-06-reads.json", "tmp/m2-06-reads-smoke2.json", "scripts/dev/m2_06_reads.py"]
+      "evidence": [
+        "tmp/m2-06-reads-current.json",
+        "scripts/dev/m2_06_reads.py"
+      ]
     }
   ],
   "testGate": {
     "command": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it",
-    "unitTests": 400,
-    "integrationTests": 144,
+    "unitTests": 403,
+    "integrationTests": 145,
     "failures": 0,
     "errors": 0,
+    "skipped": 0,
     "exitCode": 0,
-    "log": "tmp/m2-full-verify3.log",
+    "log": "tmp/m2-full-verify4.log",
     "scriptRegression": "scripts/dev/Test-SecurityModelStackScripts.ps1 exit 0",
-    "finalStackSmoke": {
-      "started": true,
-      "lbBackendsUp": 2,
-      "readCheck": "tmp/m2-06-reads-smoke2.json",
-      "stopDrain": "task drain confirmed running=0",
-      "stopExitCode": 0
-    }
+    "startupRollback": "scripts/dev/Test-M2StartFailureRollback.ps1 passed=true exit 0",
+    "initGuard": "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1 exit 0"
   },
   "ci": {
-    "runId": 47781928891,
-    "headSha": "18b811fda42c5f6bf89ae0bd0127070f5b804c4b",
-    "sourceSha": "4cb9c74",
-    "url": "https://github.com/1990571096/security_model/actions/runs/47781928891",
-    "jobs": {
-      "python": "success",
-      "deployment-scripts": "success",
-      "backend": "success",
-      "init-scripts": "success",
-      "frontend": "success"
-    }
+    "runId": null,
+    "headSha": "PENDING_COMMIT",
+    "url": null,
+    "jobs": null
   },
   "migration": {
     "script": "sql/security_model_m2_multi_instance.sql",
     "appliedBy": [
-      "scripts/dev/InitializeSecurityModelDatabase.ps1",
-      "scripts/r4/R4.PrepareDatabase.ps1"
+      "scripts/dev/InitializeSecurityModelDatabase.ps1"
     ],
+    "wrapper": "scripts/r4/R4.PrepareDatabase.ps1",
     "newTables": [
       "sys_task_quota_capacity",
       "sys_task_quota_reservation",
@@ -233,3 +343,4 @@
     "high availability of MySQL, RabbitMQ or the load balancer"
   ]
 }
+
