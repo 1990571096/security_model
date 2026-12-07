@@ -1,7 +1,7 @@
-# M1 第三轮复修验收记录：RabbitMQ 默认交付与单 Worker 可靠性
+# M1 第四轮定向复修验收记录：RabbitMQ 默认交付与单 Worker 可靠性
 
-- 阶段：M1（第三轮复修送审）
-- 状态：**门禁目标绑定、完整重试队列校验与证据补齐完成；阶段待评审**
+- 阶段：M1（第四轮定向复修送审）
+- 状态：**部署门禁定向复修完成；M1 仍待评审签收**
 - 拓扑：1 API + 1 Worker（未进入 M2/M3）
 - 验收日期：2026-12-07（Asia/Shanghai）
 - 机器可读清单：[31-m1-acceptance.json](31-m1-acceptance.json)
@@ -12,14 +12,15 @@
 | --- | --- |
 | 计划基线 | `a52fba09ada0fc644f4e897197f380071f790b06` |
 | 分支 | `feature/r3-dispatch-idempotency` |
-| 本轮送审源码 SHA | `2186a7cd6179c3490d46f3331d9c4964877560a1` |
-| 源码提交 | `2186a7c fix(m1): bind ack and drain gates to worker broker target` |
-| 上一轮源码 | `e8229285f88ff3e47d408896406b9d54a5df8816` |
-| 验收文档 | 本文件与 `31-m1-acceptance.json` 的 docs 提交，位于 `2186a7c` 之后；文档提交只改验收材料，不改变 Java 业务代码 |
-| 远端 CI | run `47729763362`，head `2186a7cd6179c3490d46f3331d9c4964877560a1`，见 §5.2 |
-| 运行 jar | `migration-backend/target/security-model-backend-0.1.0-SNAPSHOT.jar`；Java 业务代码与 `dc28f01` 一致，本轮只改部署/验收脚本 |
+| 本轮送审源码 SHA | `0335996bacf2fa99b59f761d9e27c8c1f9ee4d85` |
+| 源码提交 | `0335996 fix(m1): reject non-local broker targets and narrow drain skips` |
+| 上一轮源码 | `2186a7cd6179c3490d46f3331d9c4964877560a1` |
+| 上一轮文档 | `54d00e0c4f9f75cac749a7d0d41af5cb01ddb109` |
+| 验收文档 | 本文件与 `31-m1-acceptance.json` 的 docs 提交，位于 `0335996` 之后；文档提交只改验收材料，不改变 Java 业务代码 |
+| 远端 CI | run `47734153091`，head `0335996bacf2fa99b59f761d9e27c8c1f9ee4d85`，五 Job 全部 success，见 §5.2 |
+| 运行 jar | `migration-backend/target/security-model-backend-0.1.0-SNAPSHOT.jar`；Java 业务代码未变，本轮只改部署门禁脚本和脚本回归 |
 
-本轮修改 `scripts/r4/R4.Common.ps1`、`scripts/r4/R4.AckBudgetCheck.ps1`、`scripts/r4/R4.DrainCheck.ps1` 和 `scripts/dev/Start-SecurityModelStack.ps1`，没有新增表、字段、迁移或 Java 业务逻辑。M1-02、M1-03 和 M1-07 的账本失败路径继续引用可定位的历史真实栈证据，并标明实际执行基线；M1-04、M1-05、M1-06 使用本轮真实栈重新实测。
+本轮只修改 `scripts/r4/R4.Common.ps1`、`scripts/r4/R4.DrainCheck.ps1` 和 `scripts/dev/Test-SecurityModelStackScripts.ps1`，没有新增表、字段、迁移或 Java 业务逻辑。目标是关闭评审剩余的两个 P1 和一个 P2：ACK/Drain 不得把远端回环当成本机 Broker；Rabbit 切换不得用 `-SkipBroker` 跳过队列检查；标准重试队列检查不得由调用参数缩小。M1 明确限定为**可验证的单机直连**，远端节点、地址族不一致或无法唯一确认的目标一律拒绝放行。
 
 ## 2. 配置与环境
 
@@ -29,14 +30,15 @@
 | JDK / Maven | 本机 JDK 20，项目编译目标 17；Maven 3.8.1 |
 | MySQL | 8.0.43，`127.0.0.1:3306` |
 | RabbitMQ A（实际 Worker） | 4.1.8，Erlang OTP 27，节点 `r4test@localhost`，AMQP `127.0.0.1:5673`，management `15672`，`consumer_timeout=7200000ms` |
-| RabbitMQ B（错配/低超时负例） | 4.1.8，节点 `r4peer@localhost`，AMQP `127.0.0.1:5674`，management `15673`，`consumer_timeout=60000ms` |
-| 双 Broker vhost | 均为 `security_model_r4_m1_20261206`，同名工作/重试/DLQ 队列 |
+| RabbitMQ B（历史错配/低超时负例） | 本轮已停止并删除，`5674/15673` 无监听；上一轮 `r4peer@localhost` 的低超时证据只作为历史记录，不再作为 M1 门禁依赖 |
+| 单机直连边界 | M1 只接受 `rabbitmqctl` 节点宿主机可判定为本机、且监听地址族与 Worker AMQP 端点一致的 Broker；远端节点、远端回环、地址族不一致一律拒绝 |
+| 双 Broker vhost | 历史双 Broker 使用同一 `security_model_r4_m1_20261206` 同名拓扑；本轮不再要求第二 Broker |
 | Redis | 8.4.0，`127.0.0.1:6379` |
 | Python 桩 | Python 3.13.18，`pika 1.5.1`，`scripts/r4/r4_python_stub.py` |
 | 修复 schema | `security_model_r4_m1_fix_20261206` |
 | 同 Worker 故障 schema | `security_model_r4_m1_sameworker_20261206221525` |
 | 三轮批次 schema | `security_model_r4_m1_batch_20261207085322` |
-| 切换最终 schema | `security_model_r4_m1_switchfinal_20261207093104` |
+| 切换最终 schema | `security_model_r4_m1_switchfinal_20261207100036` |
 | M1-07 历史 schema | `security_model_r4_m1_switch_20261206` |
 | 主队列 | `security-model.dispatch.worker` |
 | 重试队列 | `security-model.dispatch.retry.5s / 30s / 120s`，必须三条同时存在 |
@@ -101,17 +103,17 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
 
 ## 3. 逐项验收
 
-结论只使用「通过 / 失败 / 未执行 / 阻塞」。`历史证据` 表示评审前已在真实栈执行、本轮未重跑；`本轮实测` 表示 `2186a7c` 工作树上的实际运行。
+结论只使用「通过 / 失败 / 未执行 / 阻塞」。`历史证据` 表示评审前已在真实栈执行、本轮未重跑；`本轮实测` 表示 `0335996` 工作树上的实际运行。
 
 ### 3.1 部署门禁
 
 | 项目 | 结论 | 注入与实测值 | 断言 | 证据 |
 | --- | --- | --- | --- | --- |
-| P1-ACK 查错 Broker | **通过（本轮实测）** | A 节点 `r4test@localhost` + A 端点 `127.0.0.1:5673`：`matchedListener=127.0.0.1:5673`、`matchKind=listener-interface`、有效 `7200000ms`、要求 `3690000ms`、余量 `3510000ms`、`pass=true`。A 节点 + B 端点 `5674`：exit 1，报“Broker 目标不一致…应用配置 127.0.0.1:5674”。B 节点 + B 端点、低预算：有效 `60000ms`、要求 `4000ms`、余量 `56000ms`、`pass=true`；B 节点 + B 端点、标准预算：余量 `-3630000ms`、exit 1 | 节点监听与应用 AMQP 端点绑定；两端点同名拓扑时不能用 A 的队列/超时为 B 放行；低超时即使端点正确也拒绝标准预算 | `tmp/r4-m1-evidence/M1-gates-binding-20261207/ack-positive-A.log`、`ack-wrong-target-A-to-B.log`、`ack-positive-B-low-budget.log`、`ack-peer-budget-negative.log` |
-| P1-ACK 标准部署拒绝 | **通过（本轮实测）** | ① 节点 A + Worker 配置 B `5674`：API 健康后 ACK 预检 exit 1，API 已停止，Worker 未启动，未写 `state.json`，`30850/30851` 无监听。② 节点 B + Worker 配置 B `5674`、队列有效超时 `60000ms`：API 健康后 ACK 预检 exit 1，报“ACK 预算不足 effective=60000ms…required=3690000ms”，API 已停止，Worker 未启动，未写 state，`30854/30855` 无监听。③ 正确 A 节点 + A 端点：预检 `pass`，state `ackBudgetChecked=true`，DrainCheck `pass=true` | 标准入口在 Worker 启动前失败关闭；不是只对脚本参数做负例 | `tmp/r4-m1-evidence/M1-gates-binding-20261207/standard-start-wrong-target.log`、`standard-start-low-timeout.log`、`standard-start-positive.log`、`standard-start-positive-current.state.json`、`standard-positive-drain.json` |
-| P1-Drain 查错 Broker | **通过（本轮实测）** | state 为 B（`r4peer@localhost`、`127.0.0.1:5674`）；显式 `-NodeName r4test@localhost` 直接报“状态文件 brokerNode=r4peer@localhost 与 -NodeName=r4test@localhost 不一致”。state 缺 `rabbitHost/rabbitPort` 且未显式传参：拒绝；state 缺 broker node 且未显式传参：拒绝。B 正例 `brokerChecked=true`、`retryQueueCount=3`、`pass=true`；B 工作队列 `ready=1` 时阻断项为 `queue:security-model.dispatch.worker ready=1 unacked=0` | 不允许显式节点覆盖 state；目标字段缺失明确报错；查询目标与 state 绑定；积压不放行 | `tmp/r4-m1-evidence/M1-gates-binding-20261207/drain-node-conflict.log`、`drain-state-missing-target.log`、`drain-state-missing-node.log`、`drain-peer-positive.log`、`drain-peer-backlog.log` |
-| P2-Drain 完整重试队列 | **通过（本轮实测）** | 标准前缀下删除 `retry.120s`：exit 1，报缺少 `security-model.dispatch.retry.120s`，并列出完整 `5s/30s/120s` 集合。自定义工作队列 + 自定义前缀完整声明三条：`pass=true`；删除自定义 `retry.custom.30s`：exit 1，报缺少 `security-model.dispatch.retry.custom.30s` | 不再只要求“至少一个前缀匹配”；标准与自定义前缀都校验完整集合 | `tmp/r4-m1-evidence/M1-gates-binding-20261207/drain-missing-retry.log`、`drain-custom-positive.log`、`drain-custom-missing.log` |
-| P2-切换文档可复现 | **通过** | §6.2 命令补 `-SchemaName`、`-RootPassword`、`-AllowDeploymentTargets`；停止命令改为实际 stack state 目录；步骤改为先冻结新写入、保留 Relay/Worker 处理存量，门禁通过后才停旧栈 | 复制命令可直接执行；不在有积压时先停消费方 | 本文件 §6.2 |
+| P1-ACK 查错 Broker | **通过（本轮代码；同端口远端分支受控实测）** | 节点 `r4test@localhost` + A 端点 `127.0.0.1:5673`：`matchedListener=127.0.0.1:5673`、`matchKind=listener-interface`、`verified=true`、DrainCheck `pass=true`。受控远端节点 `rabbit@remote.example` 报告监听 `127.0.0.1:5672`、目标同端口 `127.0.0.1:5672`：exit 1，报“Broker 目标不属于本机”。本机节点监听 `[::1]:5672`、目标 `127.0.0.1:5672`：exit 1，地址族不一致；本机监听 `127.0.0.1:5672`、目标 `5673`：exit 1，端口不一致 | 节点宿主机先判定为本机，再比对监听；远端回环不能被当成本机回环；地址族和端口都必须一致 | `rework4/local-same-port.log`、`rework4/remote-same-port.log`、`rework4/local-ipv6-listener.log`、`rework4/local-wrong-port.log`、`rework4/gate-summary.json` |
+| P1-ACK 标准部署拒绝 | **通过（本轮低超时复验；错配沿用上一轮真栈）** | 本轮在 A 队列临时设置 `consumer-timeout=60000`，标准入口 API 健康后 ACK 预检 exit 1，报 `effective=60000ms source=policy required=3690000ms`；API 已停止，Worker 未启动，未写 state，`30856/30857` 无监听；策略已清除。正确 A 节点 + A 端点预检通过，state `ackBudgetChecked=true`，DrainCheck `pass=true`。上一轮 `2186a7c` 的节点 A + Worker 配置 B `5674` 真栈证据仍保留；本轮代码只增加“节点必须本机”前置判断，A 节点场景不改变该分支 | 标准入口在 Worker 启动前失败关闭；低超时不能被队列策略绕过；正确端点可启动 | `rework4/standard-start-low-timeout-current.log`、`rework4/rabbit-correct-new.json`、`rework4/db-only-new.json`；历史 `standard-start-wrong-target.log` |
+| P1-Drain 查错 Broker / 跳过检查 | **通过（本轮实测）** | Rabbit state（`mode=rabbit`）加 `-SkipBroker`：exit 1，报“只有 DB 部署（mode=db）可以做独立 DB 排空检查”。无 state 但显式传 Rabbit 参数并加 `-SkipBroker`：exit 1，报“显式传入 Rabbit 目标时不能跳过 Broker 检查”。state 与 `-NodeName` 冲突：exit 1；state 缺 host/port 或节点：exit 1。Rabbit state 正常检查：`brokerChecked=true`、`retryQueueCount=3`、`pass=true` | Rabbit 切换不能跳过工作队列和重试队列检查；只允许 DB state 做独立 DB 检查；显式节点不能覆盖 state | `rework4/rabbit-skip-broker.log`、`rework4/rabbit-skip-explicit.log`、`rework4/rabbit-correct-new.json`、`rework4/gate-summary.json`；历史 `drain-node-conflict.log`、`drain-state-missing-target.log`、`drain-state-missing-node.log` |
+| P2-Drain 完整重试队列 | **通过（本轮实测）** | 独立 vhost 只声明工作队列、`retry.5s`、`retry.30s`，缺少 `retry.120s`：exit 1，报“缺少预期重试队列 [security-model.dispatch.retry.120s]；标准拓扑必须完整声明 5s, 30s, 120s”。显式 `-RetryQueueSuffixes 5s`：exit 1，报“不能缩小检查范围”。默认集合、三个队列齐全时 `retryQueueCount=3`、`pass=true`。自定义 `-RetryQueuePrefix` 的正例/缺一条负例沿用上一轮证据，前缀逻辑未变 | 标准 Rabbit 切换固定检查三条重试队列；调用参数只能使用完整集合；自定义前缀仍支持 | `rework4/missing-retry.log`、`rework4/retry-suffix-shrink.log`、`rework4/rabbit-correct-new.json`；历史 `drain-custom-positive.log`、`drain-custom-missing.log` |
+| P2-切换文档可复现 | **通过（本轮更新）** | §6.2 命令含 `-SchemaName`、`-RootPassword`、`-AllowDeploymentTargets`；步骤明确先冻结新写入，保留 Relay/Worker 处理存量，门禁通过后才停旧栈；停写清单加入 retry 重投和 DLQ replay | 复制命令可直接执行；不在有积压时先停消费方；切换前覆盖所有会重投消息的入口 | 本文件 §6.2 |
 
 ### 3.2 M1 验收矩阵
 
@@ -122,15 +124,15 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
 | M1-03 | **通过（历史证据，基线 `9e9f44b`；重复投递子项由 P1-1 证据覆盖）** | Broker 重试耗尽前恢复；确认延迟 7 秒至耗尽；已发布消息重复投递；停 Worker 取消息后 replay | 重复投递任务 `2129524003883503617` success，Python 仅增加 1，账本 terminal，`duplicate=1 redelivered=1 ack=2`；死信任务 `2129524328052895745` `dead attempts=3` 后 replay 同 run/attempt success，Python 仅增加 1；短故障任务 `2129524635126259714` 自动发布后 success；确认耗尽任务 `2129530409156087810` success，Outbox dead attempts=3，replay 被拒 `DLQ_REPLAY_REQUIRES_NEW_ATTEMPT`；停 Worker 任务 `2129531437574299649` 重启后 success，4 条消息 ACK，Python 仅增加 1 | 超时记录完整；短故障自动恢复；耗尽可重放；同 run/attempt 至多一次 Python | `tmp/r4-m1-evidence/M1-03-duplicate.txt`、`M1-03-broker-dead.txt`、`M1-03-replay.json`、`M1-03-short-outage.txt`、`M1-03-confirm-exhaust-replay.json`、`M1-03-confirm-replay.json` |
 | M1-04 | **通过（本轮实测；含同一 Worker 下一条任务）** | ① 75 秒 Python 执行中断开 Worker 的 MySQL 代理 18 秒，恢复后等待终态；② 原 Worker 不重启，直接提交下一条任务；③ 保留重复投递、延迟转发失败和 ACK 预算证据 | 故障任务 `2129580616635994113`，run `f3919b5c-a5ce-447e-849e-3ad8d0dddefe`，attempt 1，Python PID `33180`；断链时任务 `running`、账本 `processing`；故障任务 75.1 秒 success、账本 terminal/success、Python 仅 1；Worker PID `7728` 前后未变；下一条任务 `2129580938121007106` 在同一 Worker `7728` 上 success、Python 1，租约 `f675e6a0...` 已释放（释放时间 `22:18:32.897`）；API PID `22200` | 原投递不提前 ACK；恢复后 120 秒内明确终态；Python 至多 1；槽位释放后同一 Worker 完成下一条任务；重复投递和延迟转发保留既有证据 | `tmp/r4-m1-evidence/M1-04-same-worker-20261206/same-worker.json`、`run.log`、`workspace/.../result.json`；`tmp/r4-m1-evidence/M1-04-fix/*`；`M1-04-delay-publish-fail/*` |
 | M1-05 | **通过（本轮实测，3 秒桩三轮）** | 单 Worker、单槽，每轮并发提交 6 条 3 秒短桩，连续 3 轮；逐秒采样 | schema `...batch_20261207085322`，API PID `14792`、Worker PID `11608`，API 就绪 `14.82s`；三轮耗时 `24.76 / 20.81 / 20.71s`；每轮 6 条 success、6 条 terminal/success、每任务 Python 1；三轮峰值活跃租约均 1、峰值 Python 进程均 1；逐秒采样数 `26 / 22 / 22`；每任务记录 create/start 请求耗时 | 每轮 90 秒内全部完成；任一采样时刻至多 1 个活跃租约；执行进程峰值 1；等待可观测并归零 | `tmp/r4-m1-evidence/M1-05-three-rounds-3s-20261207/three-rounds.json`、`run.log` |
-| M1-06 | **通过（本轮最终脚本实测）** | 真实栈执行 `db → rabbit → db`，每段各一条任务；Rabbit 段任务启动约 700ms 时执行 DrainCheck 负例，完成后再次 DrainCheck；核对 legacy 队列 | schema `...switchfinal_20261207093104`：db 任务 `2129750606493528066` success、Python 1；rabbit 任务 `2129750766149722114` success、Python 1、账本 `terminal:success`；db 回退任务 `2129750870923436034` success、Python 1。DB 模式没有消费账本，空 `ledger` 是预期，不是缺失。busy DrainCheck exit 1，阻断项 `outbox:unpublished=1`、`intent:pending_or_submitting=1`、`queue:security-model.dispatch.worker ready=0 unacked=1`；任务完成后 DrainCheck `pass=true`。legacy 队列切换前后均 `messages=1 ready=1 unacked=0 consumers=0` | 残留未收敛时拒绝切换；drain 后切换无丢失、无双派发；旧队列无新消费者；最终脚本可复现 | `tmp/r4-m1-evidence/M1-06-switch-final-20261207/switch-final.json`、`drain-rabbit-busy.json`、`legacy-before.json`、`legacy-after.json`、`run.log` |
+| M1-06 | **通过（本轮最终脚本实测）** | 真实栈执行 `db → rabbit → db`，每段各一条任务；Rabbit 段任务启动后执行 DrainCheck 负例，完成后再次 DrainCheck；核对 legacy 队列 | schema `...switchfinal_20261207100036`：db 任务 `2129758075567542273` success、Python 1、ledger 空；rabbit 任务 `2129758228974149634` success、Python 1、账本 `terminal:success`；db 回退任务 `2129758337279496194` success、Python 1、ledger 空。DB 模式没有消费账本，空 `ledger` 是预期，不是缺失。busy DrainCheck exit 1，阻断项 `outbox:unpublished=1`、`intent:pending_or_submitting=1`、`task:running=1`；该采样工作队列 `unacked=0`，阻断来自 Outbox/意图/运行任务，不再复用旧证据的 `unacked=1`。任务完成后 DrainCheck `pass=true`。legacy 队列切换前后均 `messages=1 ready=1 unacked=0 consumers=0` | 残留未收敛时拒绝切换；drain 后切换无丢失、无双派发；旧队列无新消费者；最终脚本可复现 | `tmp/r4-m1-evidence/M1-06-switch-final-20261207/switch-final.json`、`drain-rabbit-busy.json`、`legacy-before.json`、`legacy-after.json`、`run.log` |
 | M1-07-A | **通过（历史证据，M1 初版工作树 `9e9f44b`）** | 任务终态已提交后，注入 `BEFORE UPDATE ON sys_dispatch_consumption` 在 `NEW.status='terminal'` 时 `SIGNAL SQLSTATE '45000'`；原投递进入 `retry.120s`；删除触发器后等待重投 | 任务 `2129528600702320641`，run `ff5133a0-1ce2-41e7-ac9e-ed4ae5720a73`，attempt 1；任务 success、Python 仅 1；账本先 `processing`，触发器仍报错；删除触发器后重投，账本变为 `terminal/success/TASK_SUCCESS`，任务/运行/attempt 不变 | 终态写入失败不丢任务；重投后账本收敛；Python 不重复启动 | `tmp/r4-m1-evidence/M1-07-summary.txt`、`M1-07/before.txt`、`M1-07/after.txt`、`M1-07/late-old.txt` |
 | M1-07-B | **通过（历史证据，`dc28f01`）** | attempt 1 已 failed 后，把 attempt 1 账本预置为 `processing`（claim 过期 60 秒、旧 token `11111111-2222-4333-8444-555555555555`），retry 启动 attempt 2，再重投 attempt 1 旧 payload | attempt 1 run `18af1777-927b-4b6b-8b3e-2089a5dd233e` failed；attempt 2 run `fea1bd0b-75b2-45c6-937a-09b68314a5a8` success；旧消息重发、routed=true，attempt 2 完成后消费；旧账本 `terminal/failed/TASK_FAILED`，新账本 `terminal/success/TASK_SUCCESS`；任务 success、`currentAttempt=2`、报告 200、Python 2 次（attempt 1/2 各 1），无第三次 | 旧消费按可核验历史结算；新轮次和报告不被改写；旧 token 不影响新状态；Python 不重复启动 | `tmp/r4-m1-evidence/M1-07-fix/attempt1-markers.json`、`preseed.json`、`attempt2-start.json`、`late-after-attempt2.json`、`final.json` |
 
 ### 3.3 关键项补充说明
 
-**ACK 的 Broker 目标绑定。** `R4.Common.ps1` 通过 `rabbitmq-diagnostics -n <node> listeners` 读取节点实际 AMQP 监听，要求监听端口与 `-AmqpPort` 一致，并匹配监听地址与应用 `-AmqpHost`。匹配方式包括精确接口、loopback、通配 loopback 和通配节点地址；通配 loopback 还要求节点名本身属于本机，避免远端节点用 `0.0.0.0:同端口` 冒充本地 Broker。匹配失败时输出双方监听并拒绝，不再只做 TCP 可达检查。`Start-SecurityModelStack.ps1` 把预检解析出的 `brokerNode` 写入 state，后续 DrainCheck 复用同一节点。
+**ACK/Drain 的 Broker 归属。** `R4.Common.ps1` 在读取 `rabbitmq-diagnostics` 监听前，先调用 `Test-R4NodeHostIsLocal` 判断 `rabbitmqctl` 节点宿主机是否本机；远端节点直接抛“Broker 目标不属于本机”，即使它报告 `127.0.0.1:5672` 也不会进入监听匹配。`Assert-R4BrokerEndpointBinding` 再要求监听端口与 `-AmqpPort` 一致，并比对监听地址与应用 `-AmqpHost`；loopback 匹配新增 IPv4/IPv6 地址族一致性，`127.0.0.1` 不能再匹配 `::1`。M1 因此明确限定为单机直连，远端回环、地址族不一致和无法唯一确认的目标一律拒绝。受控同端口远端负例见 `rework4/remote-same-port.log`；它不是真实远端 Broker 实栈，但直接覆盖了上一轮漏掉的“同端口不同主机”分支。
 
-**Drain 的目标与完整队列集合。** `R4.DrainCheck.ps1` 读取 state 的 `rabbitHost/rabbitPort/rabbitNode`，显式 `-NodeName` 与 state 冲突直接报错；state 缺 host/port 或节点且未显式补齐时拒绝。Broker 检查先执行同一套端点绑定，再读取工作队列和 `5s/30s/120s` 三条重试队列；缺少任一条立即报出完整预期集合。自定义 `-RetryQueuePrefix` 使用同一逻辑。`-AsJson` 失败时先输出 JSON 再 `exit 1`，便于机器读取。
+**Drain 的目标、跳过限制与完整队列集合。** `R4.DrainCheck.ps1` 读取 state 的 `rabbitHost/rabbitPort/rabbitNode`，显式 `-NodeName` 与 state 冲突直接报错；state 缺 host/port 或节点且未显式补齐时拒绝。`-SkipBroker` 只允许 state `mode=db`，Rabbit state 或无 state 但显式传入 Rabbit 目标时都拒绝，避免把 Rabbit 检查伪装成 DB-only。Broker 检查先执行同一套端点绑定，再读取工作队列和固定的 `5s/30s/120s` 三条重试队列；传入的后缀集合必须与固定集合完全一致，少于三条或多于三条都拒绝，自定义 `-RetryQueuePrefix` 仍支持。独立 vhost 只缺 `retry.120s` 的负例已在本轮真实 Broker 上执行。
 
 **M1-04 同一 Worker 的槽位复用。** 本轮没有重启故障 Worker。故障任务 `2129580616635994113` 在 Python PID `33180` 运行期间断开 MySQL 代理 18 秒，期间任务 `running`、账本 `processing`；恢复后 75.1 秒 success、Python 仅 1。随后在同一 Worker PID `7728` 上提交 `2129580938121007106`，success、Python 1；租约 token 从 `f675e6a0...` 变为空并记录释放时间。
 
@@ -142,10 +144,10 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
 
 本轮没有 DDL 或数据迁移。脚本层变更：
 
-- `scripts/r4/R4.Common.ps1`：新增 `rabbitmq-diagnostics` 解析、节点监听读取、本机节点判定和 `Assert-R4BrokerEndpointBinding`。
-- `scripts/r4/R4.AckBudgetCheck.ps1`：读取节点/队列超时前先校验 Broker 目标，输出 `brokerBinding`。
-- `scripts/r4/R4.DrainCheck.ps1`：state 目标绑定、显式节点冲突拒绝、完整重试队列集合、`-AsJson` 失败退出语义。
-- `scripts/dev/Start-SecurityModelStack.ps1`：state 记录预检解析出的 `brokerNode`，后续 DrainCheck 不再使用未经校验的输入节点。
+- `scripts/r4/R4.Common.ps1`：新增 IPv4/IPv6 地址族判断；`Assert-R4BrokerEndpointBinding` 在读取监听前先拒绝非本机节点；loopback 匹配要求地址族一致。
+- `scripts/r4/R4.DrainCheck.ps1`：固定 `5s/30s/120s` 重试队列集合，拒绝缩小；`-SkipBroker` 只允许 `mode=db` 的 state，Rabbit state 或无 state 显式 Rabbit 目标都拒绝。
+- `scripts/dev/Test-SecurityModelStackScripts.ps1`：新增 Rabbit state + `-SkipBroker`、显式只传 `5s`、远端节点拒绝三项自动回归；CI 的 `deployment-scripts` Job 会执行。
+- `scripts/dev/Start-SecurityModelStack.ps1` 仍负责把预检解析出的 `brokerNode` 写入 state；本轮未改其逻辑。
 - `README.md` 的三处 DB 回退命令已含 `-Role api`；本轮未改业务 Java 代码。
 
 ## 5. 测试门禁与残余风险
@@ -155,25 +157,27 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
 | 项目 | 值 |
 | --- | --- |
 | 命令 | `mvn -B -f migration-backend/pom.xml verify -Pmysql-it` |
-| 日志 | `tmp/r4-m1-rerepair3c-verify.log` |
+| 日志 | `tmp/r4-m1-rerepair4b-verify.log` |
 | 结果 | **BUILD SUCCESS** |
 | 单元测试 | 400，失败 0，错误 0，跳过 0 |
 | 集成测试 | 142，失败 0，错误 0，跳过 0 |
-| 总耗时 | 2:42 |
-| 说明 | 首次复跑缺少 `MYSQL_IT_PASSWORD`，140 个集成测试在静态初始化阶段报 `NoClassDefFound`，不是产品代码失败；补齐 MySQL 凭据并设置 `RABBIT_IT=true`、`REDIS_IT=true` 后全量通过。 |
+| 总耗时 | 3:00 |
+| 说明 | 第一次复跑因 MySQL 临时连接数打满，`VabSeedMySqlIT` 两条用例报 `Too many connections`；等待连接释放后原命令复跑全绿，不是产品代码失败。脚本门禁回归 `tmp/r4-m1-script-gates-current.log` 同时通过。 |
 
 ### 5.2 远端 CI
 
-- 本轮 run `47729763362`，head `2186a7cd6179c3490d46f3331d9c4964877560a1`，结论 **success**；backend、python、frontend、deployment-scripts、init-scripts 五个 Job 全部 success。
-- 上一轮 run `47662325135`（head `798eae9`）与 `47661946627`（head `652c335`）的五个 Job 均已 success。
+- 本轮 run `47734153091`，head `0335996bacf2fa99b59f761d9e27c8c1f9ee4d85`，结论 **success**；backend、python、frontend、deployment-scripts、init-scripts 五个 Job 全部 success，链接 `https://github.com/1990571096/security_model/actions/runs/47734153091`。
+- 上一轮 run `47729763362`（head `2186a7c`）与 `47730969497`（head `54d00e0`）的五个 Job 均已 success；中间文档提交 `b986383` 的 backend 失败原因仍未核实，不作为本轮验收依据。
 
 ### 5.3 残余风险与未执行项
 
-1. **M1-02/M1-03/M1-07-A 为 `9e9f44b` 历史证据。** 相关代码路径在本轮脚本修改中未变；若评审要求所有矩阵项都在 `2186a7c` 重跑，应标记为待复验，而不是本轮通过。
+1. **M1-02/M1-03/M1-07-A 为 `9e9f44b` 历史证据。** 相关代码路径在本轮脚本修改中未变；若评审要求所有矩阵项都在 `0335996` 重跑，应标记为待复验，而不是本轮通过。
 2. **M1-07 两条路径分属不同基线。** A 来自初版工作树，B 来自 `dc28f01`；证据清单分别记录，不能用一个 SHA 覆盖两条路径。
-3. **未执行真实 LDD/GPU。** 本轮使用 Python 协议桩验证派发可靠性；未启动真实训练，未进入 M2 双 API 或 M3 双 Worker。
-4. **M1-01 任务路径沿用上一轮。** 本轮复验的是默认 `rabbit/all` 启动和 state，不重复创建任务；任务 pending/start 证据来自已关闭的 M1-01 记录。
-5. **`rabbitmq-diagnostics` 是新增部署依赖。** 缺失时门禁拒绝放行；生产部署包需与 `rabbitmqctl` 一同提供。
+3. **远端同端口负例是受控诊断，不是真实远端 Broker。** 本轮用假 `rabbitmq-diagnostics.bat` 返回 `rabbit@remote.example` 的 `127.0.0.1:5672` 监听，验证脚本在读取监听前就拒绝非本机节点；真实远端 Broker 实栈未复现。M1 已限定为单机直连，远端部署不属于本阶段验收范围。
+4. **Rabbit B 已停止并删除。** 上一轮 A→B 错配和 B 低超时真栈证据只作为历史记录；本轮低超时负例改为在 A 上临时设置队列策略，执行后已清除。
+5. **M1-06 的 busy 阻断项与上一轮不同。** 本轮采样工作队列 `unacked=0`，阻断由 `outbox:unpublished=1`、`intent:pending_or_submitting=1`、`task:running=1` 触发；不能再引用旧证据的队列 `unacked=1`。
+6. **未执行真实 LDD/GPU。** 本轮使用 Python 协议桩验证派发可靠性；未启动真实训练，未进入 M2 双 API 或 M3 双 Worker。
+7. **`rabbitmq-diagnostics` 是部署依赖。** 缺失时门禁拒绝放行；生产部署包需与 `rabbitmqctl` 一同提供。
 
 ## 6. 启停、切换与回退
 
@@ -192,8 +196,8 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
 
 ### 6.2 停旧栈、切换与回退
 
-1. **只冻结新写入，不先停 Relay/Worker。** 在入口层拒绝新的 create/start 请求（反向代理、防火墙或维护开关）。旧 API 进程、Outbox Relay 和 Worker 继续运行，处理在途任务、重试和延迟队列存量。
-2. 观察在途任务、意图、Outbox、消费账本、租约和队列计数下降；不要在仍有积压时停 Worker，否则会失去消费方。
+1. **只冻结新写入，不先停 Relay/Worker。** 在入口层拒绝新的 create/start 请求（反向代理、防火墙或维护开关）；同时关闭 retry 重投和 DLQ replay 入口，不手工重放死信或延迟消息。旧 API 进程、Outbox Relay 和 Worker 继续运行，处理在途任务、重试和延迟队列存量。
+2. 观察在途任务、意图、Outbox、消费账本、租约、工作队列、三条重试队列和 DLQ 计数下降；不要在仍有积压时停 Worker，否则会失去消费方。
 3. 运行 DrainCheck，必须 `pass=true`；任一类 DB 残留、目标节点/AMQP 端点不一致、工作队列或三个重试队列缺失、队列 `ready+unacked` 非零都会 exit 1：
 
 ```powershell
@@ -204,7 +208,7 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
   -AllowDeploymentTargets -AsJson
 ```
 
-4. `pass=true` 后记录任务、意图、Outbox、消费账本、租约和队列快照，再停止旧进程。`-StateRoot` 必须是包含该栈 `state.json` 的目录，不是整个 `tmp\deploy-stack`：
+4. `pass=true` 后记录任务、意图、Outbox、消费账本、租约和队列快照，确认工作队列、三条重试队列和 DLQ 均无待处理消息，再停止旧进程。`-StateRoot` 必须是包含该栈 `state.json` 的目录，不是整个 `tmp\deploy-stack`：
 
 ```powershell
 .\scripts\dev\Stop-SecurityModelStack.ps1 `
@@ -219,10 +223,10 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
 
 ## 7. 收尾状态
 
-- 本轮测试应用端口 `18450/18451`、`18500`–`18504`、`30850`–`30855` 已停止监听；MySQL `3306`、RabbitMQ A `5673`、management `15672`、Redis `6379` 仍在运行。
-- 已停止并移除 peer Broker B（节点 `r4peer@localhost`，`5674/15673` 无监听，`tmp/r4-rabbitmq-peer` 已删除）；B 上的自定义队列随之清理。
+- 本轮测试应用端口 `18450/18451`、`18500`–`18504`、`30850`–`30857` 均已停止监听；MySQL `3306`、RabbitMQ A `5673`、management `15672`、Redis `6379` 仍在运行。
+- 已停止并移除 peer Broker B（节点 `r4peer@localhost`，`5674/15673` 无监听，`tmp/r4-rabbitmq-peer` 已删除）；B 上的自定义队列和本轮临时 vhost 已清理。
 - 已删除被取代的隔离 schema：`security_model_r4_m1_20261206`、`...batch_20261206222004`、`...batch_20261206222117`、`...switchfinal_20261207090008/090022/090110/090220/090300/090532`。
-- 保留隔离资源：`security_model_r4_m1_fix_20261206`、`...sameworker_20261206221525`、`...batch_20261207085322`、`...switch_20261206`、`...switchfinal_20261207093104`、主 vhost 及 DLQ 历史 1 条、legacy 队列 1 条、`tmp/r4-m1-evidence`。
+- 保留隔离资源：`security_model_r4_m1_fix_20261206`、`...sameworker_20261206221525`、`...batch_20261207085322`、`...switch_20261206`、`...switchfinal_20261207093104`、`...switchfinal_20261207100036`、主 vhost 及 DLQ 历史 1 条、legacy 队列 1 条、`tmp/r4-m1-evidence`。
 - 未删除隔离验收 schema 或证据；未操作真实 LDD/GPU。
 
-**阶段结论：M1 第三轮复修项已完成并送审；按评审要求停留在 M1，等待复验，不进入 M2。**
+**阶段结论：M1 第四轮定向复修项已完成并送审；按评审要求停留在 M1，等待复验，不进入 M2。**
