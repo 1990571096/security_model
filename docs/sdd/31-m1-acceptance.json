@@ -1,101 +1,211 @@
 {
   "schemaVersion": 1,
-  "phase": "M1-rework-2",
-  "generatedAt": "2026-12-06T22:40:00+08:00",
+  "phase": "M1-rework-3",
+  "generatedAt": "2026-12-07T09:36:18+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineSha": "a52fba09ada0fc644f4e897197f380071f790b06",
-  "gitSha": "e8229285f88ff3e47d408896406b9d54a5df8816",
+  "gitSha": "2186a7cd6179c3490d46f3331d9c4964877560a1",
   "stageOutcome": "pending-review",
   "checks": [
     {
       "checkId": "P1-ACK-BUDGET",
-      "gitSha": "e8229285f88ff3e47d408896406b9d54a5df8816",
+      "gitSha": "2186a7cd6179c3490d46f3331d9c4964877560a1",
       "round": "current",
       "outcome": "passed",
       "observed": {
-        "positive": {
-          "nodeConsumerTimeoutMs": 7200000,
+        "positiveA": {
+          "brokerNode": "r4test@localhost",
+          "amqpHost": "127.0.0.1",
+          "amqpPort": 5673,
+          "matchedListener": "127.0.0.1:5673",
+          "matchKind": "listener-interface",
           "effectiveConsumerTimeoutMs": 7200000,
-          "timeoutSource": "node-default",
           "requiredConsumerTimeoutMs": 3690000,
           "marginMs": 3510000,
-          "amqpReachable": true,
           "pass": true
         },
-        "negative": {
-          "policy": "r4_gate_negative",
-          "policyConsumerTimeoutMs": 60000,
+        "wrongTargetAtoB": {
+          "brokerNode": "r4test@localhost",
+          "amqpHost": "127.0.0.1",
+          "amqpPort": 5674,
+          "exitCode": 1,
+          "message": "Broker 目标不一致：rabbitmqctl 节点 r4test@localhost 的 AMQP 监听为 [127.0.0.1:5673]，应用配置为 127.0.0.1:5674"
+        },
+        "peerLowBudget": {
+          "brokerNode": "r4peer@localhost",
+          "amqpHost": "127.0.0.1",
+          "amqpPort": 5674,
+          "matchedListener": "127.0.0.1:5674",
           "effectiveConsumerTimeoutMs": 60000,
-          "timeoutSource": "policy",
+          "requiredConsumerTimeoutMs": 4000,
+          "marginMs": 56000,
+          "pass": true
+        },
+        "peerStandardBudget": {
+          "brokerNode": "r4peer@localhost",
+          "amqpHost": "127.0.0.1",
+          "amqpPort": 5674,
+          "effectiveConsumerTimeoutMs": 60000,
+          "requiredConsumerTimeoutMs": 3690000,
           "marginMs": -3630000,
-          "pass": false,
           "exitCode": 1
         },
-        "standardStart": {
-          "lowTimeoutExitCode": 1,
-          "ackBudgetError": true,
+        "standardWrongTarget": {
+          "node": "r4test@localhost",
+          "workerAmqpPort": 5674,
+          "apiHealthUp": true,
+          "exitCode": 1,
           "apiStopped": true,
           "workerStarted": false,
-          "stateWritten": false
+          "stateWritten": false,
+          "port30850Listening": false,
+          "port30851Listening": false
         },
-        "policyCleared": true
+        "standardLowTimeout": {
+          "node": "r4peer@localhost",
+          "amqpPort": 5674,
+          "effectiveConsumerTimeoutMs": 60000,
+          "requiredConsumerTimeoutMs": 3690000,
+          "apiHealthUp": true,
+          "exitCode": 1,
+          "apiStopped": true,
+          "workerStarted": false,
+          "stateWritten": false,
+          "port30854Listening": false,
+          "port30855Listening": false
+        },
+        "standardPositive": {
+          "apiPort": 30852,
+          "workerPort": 30853,
+          "rabbitNode": "r4test@localhost",
+          "rabbitHost": "127.0.0.1",
+          "rabbitPort": 5673,
+          "ackBudgetChecked": true,
+          "effectiveConsumerTimeoutMs": 7200000,
+          "drainPass": true
+        }
       },
       "evidence": [
-        "scripts/r4/R4.AckBudgetCheck.ps1",
         "scripts/r4/R4.Common.ps1",
+        "scripts/r4/R4.AckBudgetCheck.ps1",
         "scripts/dev/Start-SecurityModelStack.ps1",
-        "tmp/r4-m1-evidence/M1-gates-fix-20261206/ack-budget-positive.json",
-        "tmp/r4-m1-evidence/M1-gates-fix-20261206/ack-budget-negative.json",
-        "tmp/r4-m1-evidence/M1-gates-fix-20261206/standard-start-low-timeout.log",
-        "tmp/r4-m1-evidence/M1-gates-fix-20261206/standard-start-low-timeout.exit.txt"
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/ack-positive-A.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/ack-wrong-target-A-to-B.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/ack-positive-B-low-budget.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/ack-peer-budget-negative.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/standard-start-wrong-target.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/standard-start-low-timeout.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/standard-start-positive.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/standard-start-positive-current.state.json",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/standard-positive-drain.json"
       ]
     },
     {
       "checkId": "P1-DRAIN",
-      "gitSha": "e8229285f88ff3e47d408896406b9d54a5df8816",
+      "gitSha": "2186a7cd6179c3490d46f3331d9c4964877560a1",
       "round": "current",
       "outcome": "passed",
       "observed": {
         "stateReuse": {
-          "schema": "security_model_r4_m1_fix_20261206",
+          "brokerNode": "r4peer@localhost",
+          "amqpHost": "127.0.0.1",
+          "amqpPort": 5674,
           "dbHost": "127.0.0.1",
           "dbPort": 3306,
           "brokerChecked": true,
           "retryQueueCount": 3,
           "pass": true
         },
-        "customBacklog": {
-          "queue": "security-model.dispatch.worker.custom",
-          "retryQueue": "security-model.dispatch.retry.custom.5s",
+        "nodeConflict": {
+          "stateNode": "r4peer@localhost",
+          "requestedNode": "r4test@localhost",
+          "exitCode": 1,
+          "message": "状态文件 brokerNode=r4peer@localhost 与 -NodeName=r4test@localhost 不一致"
+        },
+        "stateMissingTarget": {
+          "exitCode": 1,
+          "message": "部署状态文件缺少 rabbitHost/rabbitPort"
+        },
+        "stateMissingNode": {
+          "exitCode": 1,
+          "message": "部署状态文件缺少 brokerNode"
+        },
+        "peerBacklog": {
+          "queue": "security-model.dispatch.worker",
           "ready": 1,
-          "blocking": "queue:security-model.dispatch.worker.custom ready=1 unacked=0",
+          "unacked": 0,
+          "blocking": "queue:security-model.dispatch.worker ready=1 unacked=0",
           "pass": false,
           "exitCode": 1
-        },
-        "missingQueue": {
-          "queue": "security-model.dispatch.worker.nonexistent",
-          "rejected": true,
-          "message": "缺少预期工作队列"
-        },
-        "targetMismatch": {
-          "stateQueue": "security-model.dispatch.worker",
-          "requestedQueue": "security-model.dispatch.worker.wrong",
-          "rejected": true,
-          "message": "不一致"
         }
       },
       "evidence": [
         "scripts/r4/R4.DrainCheck.ps1",
-        "tmp/r4-m1-evidence/M1-gates-fix-20261206/drain-state-positive.json",
-        "tmp/r4-m1-evidence/M1-gates-fix-20261206/drain-custom-backlog.json",
-        "tmp/r4-m1-evidence/M1-gates-fix-20261206/drain-missing-queue.raw.txt",
-        "tmp/r4-m1-evidence/M1-gates-fix-20261206/drain-target-mismatch.raw.txt"
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/drain-peer-positive.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/drain-node-conflict.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/drain-state-missing-target.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/drain-state-missing-node.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/drain-peer-backlog.log"
+      ]
+    },
+    {
+      "checkId": "P2-DRAIN-RETRY-SET",
+      "gitSha": "2186a7cd6179c3490d46f3331d9c4964877560a1",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "standardMissing120s": {
+          "expected": [
+            "security-model.dispatch.retry.5s",
+            "security-model.dispatch.retry.30s",
+            "security-model.dispatch.retry.120s"
+          ],
+          "missing": [
+            "security-model.dispatch.retry.120s"
+          ],
+          "exitCode": 1
+        },
+        "customPositive": {
+          "queue": "security-model.dispatch.worker.custom",
+          "retryPrefix": "security-model.dispatch.retry.custom.",
+          "retryQueueCount": 3,
+          "pass": true
+        },
+        "customMissing30s": {
+          "missing": [
+            "security-model.dispatch.retry.custom.30s"
+          ],
+          "exitCode": 1
+        }
+      },
+      "evidence": [
+        "scripts/r4/R4.DrainCheck.ps1",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/drain-missing-retry.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/drain-custom-positive.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207/drain-custom-missing.log"
+      ]
+    },
+    {
+      "checkId": "P2-SWITCH-DOC",
+      "gitSha": "2186a7cd6179c3490d46f3331d9c4964877560a1",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "schemaNameAdded": true,
+        "rootPasswordAdded": true,
+        "allowDeploymentTargetsAdded": true,
+        "stopStateRootCorrected": true,
+        "freezeWritesBeforeDrain": true,
+        "stopWorkerAfterDrain": true
+      },
+      "evidence": [
+        "docs/sdd/31-m1-acceptance.md"
       ]
     },
     {
       "checkId": "M1-01",
       "gitSha": "e8229285f88ff3e47d408896406b9d54a5df8816",
-      "round": "current",
+      "round": "historical-plus-current-default",
       "outcome": "passed",
       "observed": {
         "defaultCommand": "Start-SecurityModelStack.ps1 without -Mode and without -Role",
@@ -200,111 +310,130 @@
     },
     {
       "checkId": "M1-05",
-      "gitSha": "e8229285f88ff3e47d408896406b9d54a5df8816",
+      "gitSha": "2186a7cd6179c3490d46f3331d9c4964877560a1",
       "round": "current",
       "outcome": "passed",
       "observed": {
-        "schema": "security_model_r4_m1_batch_20261206222117",
-        "workerPid": 27964,
+        "schema": "security_model_r4_m1_batch_20261207085322",
+        "apiPid": 14792,
+        "workerPid": 11608,
+        "stubSleepSeconds": 3,
+        "sampleIntervalSeconds": 1,
+        "apiReadySeconds": 14.82,
+        "workerReadyAfterApiSeconds": 0.19,
         "rounds": [
           {
             "round": 1,
-            "elapsedSeconds": 15.95,
+            "elapsedSeconds": 24.76,
             "peakActiveLeases": 1,
+            "peakActivePythonProcesses": 1,
             "terminalSuccessLedgers": 6,
-            "pythonCounts": [
-              1,
-              1,
-              1,
-              1,
-              1,
-              1
-            ],
-            "outboxWaitMs": [
-              1085,
-              1238,
-              1409,
-              1568,
-              1730,
-              2698
-            ]
+            "pythonCounts": [1, 1, 1, 1, 1, 1],
+            "outboxWaitMs": [1084, 1334, 1515, 1724, 1899, 2870],
+            "sampleCount": 26
           },
           {
             "round": 2,
-            "elapsedSeconds": 14.92,
+            "elapsedSeconds": 20.81,
             "peakActiveLeases": 1,
+            "peakActivePythonProcesses": 1,
             "terminalSuccessLedgers": 6,
-            "pythonCounts": [
-              1,
-              1,
-              1,
-              1,
-              1,
-              1
-            ],
-            "outboxWaitMs": [
-              813,
-              991,
-              1165,
-              1334,
-              1521,
-              2522
-            ]
+            "pythonCounts": [1, 1, 1, 1, 1, 1],
+            "outboxWaitMs": [592, 775, 960, 1144, 1327, 2324],
+            "sampleCount": 22
           },
           {
             "round": 3,
-            "elapsedSeconds": 15.23,
+            "elapsedSeconds": 20.71,
             "peakActiveLeases": 1,
+            "peakActivePythonProcesses": 1,
             "terminalSuccessLedgers": 6,
-            "pythonCounts": [
-              1,
-              1,
-              1,
-              1,
-              1,
-              1
-            ],
-            "outboxWaitMs": [
-              728,
-              913,
-              1097,
-              1274,
-              1473,
-              2465
-            ]
+            "pythonCounts": [1, 1, 1, 1, 1, 1],
+            "outboxWaitMs": [668, 859, 1054, 1226, 1414, 2418],
+            "sampleCount": 22
           }
         ],
         "allRoundsPassed": true
       },
       "evidence": [
-        "tmp/r4-m1-evidence/M1-05-three-rounds-20261206-2/three-rounds.json",
-        "tmp/r4-m1-evidence/M1-05-three-rounds-20261206-2/run.log"
+        "tmp/r4-m1-evidence/M1-05-three-rounds-3s-20261207/three-rounds.json",
+        "tmp/r4-m1-evidence/M1-05-three-rounds-3s-20261207/run.log"
       ]
     },
     {
       "checkId": "M1-06",
-      "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
-      "round": "historical-plus-current-gate",
+      "gitSha": "2186a7cd6179c3490d46f3331d9c4964877560a1",
+      "round": "current",
       "outcome": "passed",
       "observed": {
-        "switch": "db -> rabbit -> db on real stack; task 2129548839448018945, 2129549033170305025, 2129549187772334082 all success",
-        "final": "pass=true dead=1 terminal=22 terminalTasks=29 intentActive=0 runningTasks=0 activeLeases=0; four app queues zero",
-        "legacy": "vhost security_model_r4_m1_legacy_20261206 queue security-model.dispatch.worker.legacy messages=1 ready=1 unacked=0 consumers=0",
-        "currentGateRecheck": "state positive pass=true with 3 retry queues; custom backlog blocked; missing and mismatched target rejected"
+        "schema": "security_model_r4_m1_switchfinal_20261207093104",
+        "phases": [
+          {
+            "phase": "db-first",
+            "taskId": "2129750606493528066",
+            "run": "3f4ccf04-ad47-4eb8-8f2d-8eaffd50d5e9:1",
+            "status": "success",
+            "pythonCount": 1,
+            "ledger": ""
+          },
+          {
+            "phase": "rabbit-middle",
+            "taskId": "2129750766149722114",
+            "run": "046077cb-361c-4e99-901c-a0e883523eaa:1",
+            "status": "success",
+            "pythonCount": 1,
+            "ledger": "terminal:success"
+          },
+          {
+            "phase": "db-return",
+            "taskId": "2129750870923436034",
+            "run": "b985c0db-2ad8-44e4-b19d-aee96d837a9a:1",
+            "status": "success",
+            "pythonCount": 1,
+            "ledger": ""
+          }
+        ],
+        "busyDrainExit": 1,
+        "busyBlocking": [
+          "outbox:unpublished=1",
+          "intent:pending_or_submitting=1",
+          "queue:security-model.dispatch.worker ready=0 unacked=1"
+        ],
+        "finalDrainPass": true,
+        "legacyBefore": "messages=1 ready=1 unacked=0 consumers=0",
+        "legacyAfter": "messages=1 ready=1 unacked=0 consumers=0"
       },
       "evidence": [
-        "tmp/r4-m1-evidence/M1-06-fix/switch-db-task.json",
-        "tmp/r4-m1-evidence/M1-06-fix/switch-drain-db.json",
-        "tmp/r4-m1-evidence/M1-06-fix/switch-rabbit-task.json",
-        "tmp/r4-m1-evidence/M1-06-fix/switch-drain-rabbit.json",
-        "tmp/r4-m1-evidence/M1-06-fix/switch-db-back-task.json",
-        "tmp/r4-m1-evidence/M1-06-fix/switch-drain-final.json",
-        "tmp/r4-m1-evidence/M1-06-fix/legacy-queue.txt",
-        "tmp/r4-m1-evidence/M1-gates-fix-20261206/drain-state-positive.json"
+        "tmp/r4-m1-evidence/M1-06-switch-final-20261207/switch-final.json",
+        "tmp/r4-m1-evidence/M1-06-switch-final-20261207/drain-rabbit-busy.json",
+        "tmp/r4-m1-evidence/M1-06-switch-final-20261207/legacy-before.json",
+        "tmp/r4-m1-evidence/M1-06-switch-final-20261207/legacy-after.json",
+        "tmp/r4-m1-evidence/M1-06-switch-final-20261207/run.log"
       ]
     },
     {
-      "checkId": "M1-07",
+      "checkId": "M1-07-A",
+      "gitSha": "9e9f44b890a16914646e2af49e7e01f8355b789b",
+      "round": "historical",
+      "outcome": "passed",
+      "observed": {
+        "taskId": "2129528600702320641",
+        "runId": "ff5133a0-1ce2-41e7-ac9e-ed4ae5720a73",
+        "attempt": 1,
+        "injection": "BEFORE UPDATE ON sys_dispatch_consumption; NEW.status='terminal' -> SIGNAL SQLSTATE '45000'",
+        "beforeRecovery": "task success, Python 1, consumption processing",
+        "recovery": "delete trigger, redelivery from retry.120s, consumption terminal/success/TASK_SUCCESS",
+        "afterRecovery": "task/run/attempt unchanged, Python still 1"
+      },
+      "evidence": [
+        "tmp/r4-m1-evidence/M1-07-summary.txt",
+        "tmp/r4-m1-evidence/M1-07/before.txt",
+        "tmp/r4-m1-evidence/M1-07/after.txt",
+        "tmp/r4-m1-evidence/M1-07/late-old.txt"
+      ]
+    },
+    {
+      "checkId": "M1-07-B",
       "gitSha": "dc28f012db52f7663c5b26dd21b4e1eef358aa26",
       "round": "historical",
       "outcome": "passed",
@@ -327,21 +456,21 @@
   ],
   "testGate": {
     "command": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it",
-    "sourceSha": "e8229285f88ff3e47d408896406b9d54a5df8816",
-    "log": "tmp/r4-m1-rerepair-verify.log",
+    "sourceSha": "2186a7cd6179c3490d46f3331d9c4964877560a1",
+    "log": "tmp/r4-m1-rerepair3c-verify.log",
     "build": "SUCCESS",
     "unitTests": 400,
     "integrationTests": 142,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "duration": "3:13",
-    "note": "First attempt used a Rabbit user without / vhost permission and failed 4 Rabbit IT connections; the successful rerun used the CI-equivalent guest user on /."
+    "duration": "2:42",
+    "note": "First rerun lacked MYSQL_IT_PASSWORD and produced 140 NoClassDefFound errors during integration-test static initialization; the successful rerun used MySQL credentials plus RABBIT_IT=true and REDIS_IT=true."
   },
   "ci": {
     "status": "completed",
-    "runId": "47661946627",
-    "headSha": "652c335916f91931e6d2de5d511d22c1d15c1493",
+    "runId": "47729763362",
+    "headSha": "2186a7cd6179c3490d46f3331d9c4964877560a1",
     "conclusion": "success",
     "jobs": {
       "backend": "success",
@@ -350,38 +479,33 @@
       "deployment-scripts": "success",
       "init-scripts": "success"
     },
-    "url": "https://github.com/1990571096/security_model/actions/runs/47661946627",
-    "note": "source commit e822928 is an ancestor of this head"
+    "url": "https://github.com/1990571096/security_model/actions/runs/47729763362",
+    "note": "run head equals source commit 2186a7c; five jobs all success"
   },
   "temporaryResources": {
-    "appPortsStopped": [
-      18430,
-      18431,
-      18440,
-      18441,
-      30848,
-      30849,
-      18300,
-      18302
-    ],
-    "servicesRunning": [
-      3306,
-      5673,
-      6379,
-      15672
-    ],
-    "rabbitPolicyCleared": "r4_gate_negative",
-    "customQueuesDeleted": [
-      "security-model.dispatch.worker.custom",
-      "security-model.dispatch.retry.custom.5s"
+    "appPortsStopped": [18450, 18451, 18500, 18501, 18502, 18503, 18504, 30850, 30851, 30852, 30853, 30854, 30855],
+    "servicesRunning": [3306, 5673, 6379, 15672],
+    "peerBrokerStopped": "r4peer@localhost; ports 5674/15673 closed; tmp/r4-rabbitmq-peer removed",
+    "droppedSchemas": [
+      "security_model_r4_m1_20261206",
+      "security_model_r4_m1_batch_20261206222004",
+      "security_model_r4_m1_batch_20261206222117",
+      "security_model_r4_m1_switchfinal_20261207090008",
+      "security_model_r4_m1_switchfinal_20261207090022",
+      "security_model_r4_m1_switchfinal_20261207090110",
+      "security_model_r4_m1_switchfinal_20261207090220",
+      "security_model_r4_m1_switchfinal_20261207090300",
+      "security_model_r4_m1_switchfinal_20261207090532"
     ],
     "retainedForReview": [
       "security_model_r4_m1_fix_20261206",
       "security_model_r4_m1_sameworker_20261206221525",
-      "security_model_r4_m1_batch_20261206222117",
-      "security_model_m101_default_20261206",
+      "security_model_r4_m1_batch_20261207085322",
+      "security_model_r4_m1_switch_20261206",
+      "security_model_r4_m1_switchfinal_20261207093104",
       "security_model_r4_m1_legacy_20261206",
       "tmp/r4-m1-evidence"
-    ]
+    ],
+    "legacyQueue": "security_model_r4_m1_legacy_20261206/security-model.dispatch.worker.legacy messages=1 consumers=0"
   }
 }
