@@ -134,6 +134,15 @@ $sameBinding = Assert-R4BrokerEndpointBinding -RabbitCtl $fakeCtl -NodeName 'r4t
 Assert-True ($sameBinding.verified -eq $true) '同地址同端口未被接受'
 Assert-True ($sameBinding.amqpHost -eq '127.0.0.1') '绑定结果未返回规范地址'
 
+$ambiguousTargetRejected = $false
+try {
+    Assert-R4BrokerEndpointBinding -RabbitCtl $fakeCtl -NodeName 'r4test@localhost' `
+        -AmqpHost '0177.0.0.1' -AmqpPort 56149 | Out-Null
+} catch {
+    $ambiguousTargetRejected = $_.Exception.Message -match '有歧义'
+}
+Assert-True $ambiguousTargetRejected '门禁未拒绝有歧义的 AMQP 目标 0177.0.0.1'
+
 # 7) 有歧义的 IPv4 文本必须在启动进程前被拒绝，避免 PowerShell 与 JDK 解析成不同地址。
 $ambiguousRejected = $false
 try {
