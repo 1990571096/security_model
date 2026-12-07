@@ -149,10 +149,48 @@ function Test-R4NodeHostIsLocal([string]$NodeName) {
 }
 
 function Get-R4AddressFamily([string]$Address) {
+    $ip = ConvertTo-R4IpAddress $Address
+    if ($null -ne $ip) {
+        if ($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetwork) { return 'ipv4' }
+        if ($ip.AddressFamily -eq [System.Net.Sockets.AddressFamily]::InterNetworkV6) { return 'ipv6' }
+    }
     $a = ([string]$Address).Trim().Trim('[', ']')
     if ($a -match '^(\d{1,3})(\.\d{1,3}){3}$') { return 'ipv4' }
     if ($a -match ':') { return 'ipv6' }
     return ''
+}
+
+function ConvertTo-R4IpAddress([string]$Address) {
+    $a = ([string]$Address).Trim().Trim('[', ']')
+    if ([string]::IsNullOrWhiteSpace($a)) { return $null }
+    $ip = $null
+    if (-not [System.Net.IPAddress]::TryParse($a, [ref]$ip)) { return $null }
+    if ($ip.IsIPv4MappedToIPv6) { $ip = $ip.MapToIPv4() }
+    return $ip
+}
+
+function Get-R4LocalUnicastAddresses {
+    $set = @{}
+    try {
+        foreach ($ni in [System.Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+            foreach ($ua in $ni.GetIPProperties().UnicastAddresses) {
+                $ip = ConvertTo-R4IpAddress $ua.Address.IPAddressToString
+                if ($null -ne $ip) { $set[$ip.IPAddressToString.ToLowerInvariant()] = $true }
+            }
+        }
+    } catch {
+        # 枚举失败时只保留回环地址；通配监听会因此更保守地拒绝。
+    }
+    $set['127.0.0.1'] = $true
+    $set['::1'] = $true
+    return @($set.Keys)
+}
+
+function Test-R4AddressIsLocal([System.Net.IPAddress]$Address) {
+    if ($null -eq $Address) { return $false }
+    $canonical = $Address.IPAddressToString.ToLowerInvariant()
+    if ($canonical -eq '127.0.0.1' -or $canonical -eq '::1') { return $true }
+    return (@(Get-R4LocalUnicastAddresses) -contains $canonical)
 }
 
 function Resolve-R4HostAddresses([string]$HostName) {
@@ -188,40 +226,36 @@ function Assert-R4BrokerEndpointBinding([string]$RabbitCtl, [string]$NodeName,
     $amqpListeners = @($listeners | Where-Object { ([string]$_.protocol).StartsWith('amqp', [System.StringComparison]::OrdinalIgnoreCase) })
     $samePort = @($amqpListeners | Where-Object { [int]$_.port -eq $AmqpPort })
     $targetHost = ([string]$AmqpHost).Trim().Trim('[', ']').ToLowerInvariant()
-    $targetFamily = Get-R4AddressFamily $targetHost
-    $targetAddresses = @(Resolve-R4HostAddresses $targetHost)
-    $nodeAddresses = @()
+    $targetIp = ConvertTo-R4IpAddress $targetHost
+    if ($null -eq $targetIp) {
+        throw "M1 只接受明确的 IPv4/IPv6 地址：-AmqpHost=$AmqpHost 不是可解析的 IP；拒绝用主机名或无法唯一判定的目标放行"
+    }
+    if ($targetIp.Equals([System.Net.IPAddress]::Any) -or $targetIp.Equals([System.Net.IPAddress]::IPv6Any)) {
+        throw "M1 不接受通配地址作为 Worker 目标：-AmqpHost=$AmqpHost；请使用明确的本机监听地址"
+    }
+    $targetCanonical = $targetIp.IPAddressToString.ToLowerInvariant()
+    $targetFamily = Get-R4AddressFamily $targetCanonical
     $matched = $null
     $matchKind = ''
     foreach ($listener in $samePort) {
         $iface = ([string]$listener.interface).Trim().Trim('[', ']').ToLowerInvariant()
-        $ifaceFamily = Get-R4AddressFamily $iface
-        if ($iface -eq $targetHost) {
+        $ifaceIp = ConvertTo-R4IpAddress $iface
+        if ($null -ne $ifaceIp -and $ifaceIp.Equals($targetIp)) {
             $matched = $listener
             $matchKind = 'listener-interface'
             break
         }
-        if ((Test-R4LoopbackHost $iface) -and (Test-R4LoopbackHost $targetHost)) {
-            if ($targetFamily -and $ifaceFamily -and $targetFamily -ne $ifaceFamily) { continue }
+        $wildcardFamily = ''
+        if ($iface -eq '0.0.0.0') { $wildcardFamily = 'ipv4' }
+        elseif ($iface -eq '::') { $wildcardFamily = 'ipv6' }
+        if (-not [string]::IsNullOrWhiteSpace($wildcardFamily)) {
+            if ($wildcardFamily -ne $targetFamily) { continue }
+            if (-not (Test-R4AddressIsLocal $targetIp)) {
+                throw "应用 AMQP 目标是通配监听覆盖范围之外的本机地址：节点 $NodeName 的监听 $iface`:$AmqpPort，目标 $AmqpHost`:$AmqpPort；拒绝放行"
+            }
             $matched = $listener
-            $matchKind = 'listener-loopback'
+            $matchKind = "listener-wildcard-$wildcardFamily-local"
             break
-        }
-        $wildcard = ($iface -eq '0.0.0.0' -or $iface -eq '::' -or $iface -eq '*')
-        if ($wildcard) {
-            if ((Test-R4LoopbackHost $targetHost) -and (Test-R4NodeHostIsLocal $NodeName)) {
-                $matched = $listener
-                $matchKind = 'listener-wildcard-loopback'
-                break
-            }
-            if ($nodeAddresses.Count -eq 0) {
-                $nodeAddresses = @(Get-R4NodeHostAddresses $RabbitCtl $NodeName)
-            }
-            if (@($targetAddresses | Where-Object { $nodeAddresses -contains $_ }).Count -gt 0) {
-                $matched = $listener
-                $matchKind = 'listener-wildcard-node-address'
-                break
-            }
         }
     }
     if ($null -eq $matched) {

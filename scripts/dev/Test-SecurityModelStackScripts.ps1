@@ -103,6 +103,35 @@ try {
     $remoteRejected = $_.Exception.Message -match '不属于本机'
 }
 Assert-True $remoteRejected '远端 Broker 节点未被拒绝'
+
+# 6) 同机同端口必须按精确 IP 匹配；通配监听按地址族和本机地址校验。
+$fakeRoot = Join-Path $gateStateRoot 'fake-rabbit'
+New-Item -ItemType Directory -Force -Path $fakeRoot | Out-Null
+$fakeCtl = Join-Path $fakeRoot 'rabbitmqctl.bat'
+$fakeDiag = Join-Path $fakeRoot 'rabbitmq-diagnostics.bat'
+Set-Content -LiteralPath $fakeCtl -Value '@echo off' -Encoding ascii
+function Set-FakeR4Listener([string]$Interface) {
+    @"
+@echo off
+echo Interface: $Interface, port: 56149, protocol: amqp
+"@ | Set-Content -LiteralPath $fakeDiag -Encoding ascii
+}
+function Test-FakeBindingRejects([string]$Interface, [string]$Target) {
+    Set-FakeR4Listener $Interface
+    try {
+        Assert-R4BrokerEndpointBinding -RabbitCtl $fakeCtl -NodeName 'r4test@localhost' `
+            -AmqpHost $Target -AmqpPort 56149 | Out-Null
+        return $false
+    } catch {
+        return ($_.Exception.Message -match 'Broker 目标不一致')
+    }
+}
+Assert-True (Test-FakeBindingRejects '0.0.0.0' '::1') '0.0.0.0:56149 被错误接受为 ::1:56149'
+Assert-True (Test-FakeBindingRejects '127.0.0.1' '127.0.0.2') '127.0.0.1:56149 被错误接受为 127.0.0.2:56149'
+Set-FakeR4Listener '127.0.0.1'
+$sameBinding = Assert-R4BrokerEndpointBinding -RabbitCtl $fakeCtl -NodeName 'r4test@localhost' `
+    -AmqpHost '127.0.0.1' -AmqpPort 56149
+Assert-True ($sameBinding.verified -eq $true) '同地址同端口未被接受'
 Remove-Item -LiteralPath $gateStateRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failures.Count -gt 0) {
