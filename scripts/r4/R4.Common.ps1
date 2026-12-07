@@ -202,6 +202,13 @@ function Resolve-R4CanonicalIpText([string]$Address) {
     return $ip.IPAddressToString.ToLowerInvariant()
 }
 
+function Format-R4SpringRabbitAddress([string]$HostAddress, [int]$Port) {
+    $canonical = Resolve-R4CanonicalIpText $HostAddress
+    if ($Port -lt 1 -or $Port -gt 65535) { throw "非法 AMQP 端口: $Port" }
+    if ($canonical.Contains(':')) { return "[$canonical]:$Port" }
+    return "${canonical}:$Port"
+}
+
 function Get-R4LocalUnicastAddresses {
     $set = @{}
     try {

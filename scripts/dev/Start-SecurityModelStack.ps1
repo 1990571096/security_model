@@ -47,6 +47,8 @@ $RabbitHost = Resolve-R4CanonicalIpText $RabbitHost
 if ($RabbitHost -eq '0.0.0.0' -or $RabbitHost -eq '::') {
     throw "拒绝通配地址作为 Rabbit 目标：$RabbitHost；请使用明确的本机监听地址"
 }
+$springRabbitAddress = Format-R4SpringRabbitAddress $RabbitHost $RabbitPort
+$inheritedSpringRabbitAddresses = [string]$env:SPRING_RABBITMQ_ADDRESSES
 if ([string]::IsNullOrWhiteSpace($DbPassword)) {
     throw '需要 MYSQL_IT_PASSWORD 或 -DbPassword（不要写入仓库）'
 }
@@ -104,6 +106,18 @@ $env:RABBITMQ_PORT = "$RabbitPort"
 $env:RABBITMQ_USERNAME = $RabbitUser
 $env:RABBITMQ_PASSWORD = $RabbitPassword
 $env:RABBITMQ_VHOST = $RabbitVhost
+# Spring Boot's spring.rabbitmq.addresses has higher precedence than the host/port
+# placeholders in application.yml. Pin all effective Spring properties to the same
+# canonical target used by ACK, state and Drain, overriding any inherited override.
+if (![string]::IsNullOrWhiteSpace($inheritedSpringRabbitAddresses)) {
+    Write-Host 'inherited SPRING_RABBITMQ_ADDRESSES detected; standard start overrides it with the canonical Rabbit target'
+}
+$env:SPRING_RABBITMQ_ADDRESSES = $springRabbitAddress
+$env:SPRING_RABBITMQ_HOST = $RabbitHost
+$env:SPRING_RABBITMQ_PORT = "$RabbitPort"
+$env:SPRING_RABBITMQ_VIRTUAL_HOST = $RabbitVhost
+$env:SPRING_RABBITMQ_USERNAME = $RabbitUser
+$env:SPRING_RABBITMQ_PASSWORD = $RabbitPassword
 $env:SECURITY_MODEL_DISPATCH_RABBIT_QUEUE = $DispatchQueue
 $env:SECURITY_MODEL_DISPATCH_RABBIT_RETRY_PREFIX = $RetryQueuePrefix
 $env:SECURITY_MODEL_EXECUTOR_PYTHON_TIMEOUT_SECONDS = "$ExecutionTimeoutSeconds"
@@ -117,7 +131,11 @@ $commonArgs = @(
     "--security-model.knowledge.root=$KnowledgeRoot",
     '--security-model.knowledge.embedding.enabled=false',
     '--security-model.knowledge.vector.enabled=false',
-    '--security-model.knowledge.model.enabled=false'
+    '--security-model.knowledge.model.enabled=false',
+    "--spring.rabbitmq.addresses=$springRabbitAddress",
+    "--spring.rabbitmq.host=$RabbitHost",
+    "--spring.rabbitmq.port=$RabbitPort",
+    "--spring.rabbitmq.virtual-host=$RabbitVhost"
 )
 
 function Assert-PortFree([int]$port, [string]$name) {
@@ -260,6 +278,7 @@ try {
         rabbitHost = $RabbitHost
         rabbitPort = $RabbitPort
         rabbitVhost = $RabbitVhost
+        springRabbitAddresses = $springRabbitAddress
         rabbitNode = $resolvedRabbitNode
         dispatchQueue = $DispatchQueue
         retryQueuePrefix = $RetryQueuePrefix

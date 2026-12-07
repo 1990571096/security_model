@@ -152,6 +152,8 @@ try {
 }
 Assert-True $ambiguousRejected '0177.0.0.1 未被识别为有歧义的 IP 文本'
 Assert-True ((Resolve-R4CanonicalIpText '127.0.0.1') -eq '127.0.0.1') '规范 IPv4 未返回原地址'
+Assert-True ((Format-R4SpringRabbitAddress '127.0.0.1' 5673) -eq '127.0.0.1:5673') 'Spring Rabbit IPv4 地址格式不正确'
+Assert-True ((Format-R4SpringRabbitAddress '0:0:0:0:0:0:0:1' 5673) -eq '[::1]:5673') 'Spring Rabbit IPv6 地址未加方括号'
 
 $ambiguousRoot = Join-Path ([IO.Path]::GetTempPath()) "security-model-ambiguous-start-$PID"
 Remove-Item -LiteralPath $ambiguousRoot -Recurse -Force -ErrorAction SilentlyContinue
