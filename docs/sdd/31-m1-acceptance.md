@@ -166,7 +166,8 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
 
 ### 5.2 远端 CI
 
-- 本轮 run `47734153091`，head `0335996bacf2fa99b59f761d9e27c8c1f9ee4d85`，结论 **success**；backend、python、frontend、deployment-scripts、init-scripts 五个 Job 全部 success，链接 `https://github.com/1990571096/security_model/actions/runs/47734153091`。
+- 本轮源码 run `47734153091`，head `0335996bacf2fa99b59f761d9e27c8c1f9ee4d85`，结论 **success**；backend、python、frontend、deployment-scripts、init-scripts 五个 Job 全部 success，链接 `https://github.com/1990571096/security_model/actions/runs/47734153091`。
+- 本轮文档初审 run `47735131710`，head `811ae2ed395eb7d1b6115f0a5f8933a4dd2e6163`，结论 **success**；五个 Job 全部 success，链接 `https://github.com/1990571096/security_model/actions/runs/47735131710`。
 - 上一轮 run `47729763362`（head `2186a7c`）与 `47730969497`（head `54d00e0`）的五个 Job 均已 success；中间文档提交 `b986383` 的 backend 失败原因仍未核实，不作为本轮验收依据。
 
 ### 5.3 残余风险与未执行项
