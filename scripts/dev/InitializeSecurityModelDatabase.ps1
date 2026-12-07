@@ -102,7 +102,8 @@ $files = @(
     'sql\security_model_experiment_note.sql',
     'sql\security_model_mvp_seed.sql',
     'sql\security_model_legacy_running_task_baseline.sql',
-    'sql\security_model_dataset_verification_baseline.sql'
+    'sql\security_model_dataset_verification_baseline.sql',
+    'sql\security_model_m2_multi_instance.sql'
 )
 
 foreach ($relative in $files) {

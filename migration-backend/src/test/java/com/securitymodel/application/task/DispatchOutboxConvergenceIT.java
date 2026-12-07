@@ -26,6 +26,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -59,6 +60,8 @@ class DispatchOutboxConvergenceIT {
     private ObjectMapper objectMapper;
     @Autowired
     private DispatchOutboxConvergenceService convergenceService;
+    @Autowired
+    private TaskOutboxService outboxService;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -128,6 +131,36 @@ class DispatchOutboxConvergenceIT {
         assertEquals("publishing", outboxStatus(), "the dead mark must roll back with the task write");
         assertEquals("running", taskStatus());
         assertEquals("pending", intentStatus());
+    }
+
+    @Test
+    void lateConfirmationCannotOverwriteTheNextClaim() {
+        // Simulate a relay that claimed the row and was killed before confirming: the claim
+        // lease expires, the survivor reclaims it, and the old confirmation arrives late.
+        jdbc.update("""
+                UPDATE sys_dispatch_outbox
+                SET claim_until = NOW(3) - INTERVAL 1 SECOND
+                WHERE message_id = ?
+                """, MESSAGE_ID);
+        LocalDateTime now = LocalDateTime.now();
+        assertEquals(1, outboxService.reclaimExpired(now));
+
+        LocalDateTime afterReclaim = now.plusSeconds(1);
+        var claimed = outboxService.claimBatch(afterReclaim, "relay-survivor", 5, 60);
+        assertEquals(1, claimed.size());
+        String nextToken = claimed.get(0).getClaimToken();
+        assertNotEquals(CLAIM_TOKEN, nextToken);
+
+        DispatchOutbox late = outbox();
+        assertFalse(outboxService.markPublished(late, afterReclaim),
+                "a stale claim token must not confirm the next claim");
+        assertEquals("publishing", outboxStatus());
+        assertEquals(nextToken, jdbc.queryForObject(
+                "SELECT claim_token FROM sys_dispatch_outbox WHERE message_id = ?",
+                String.class, MESSAGE_ID));
+
+        assertTrue(outboxService.markPublished(claimed.get(0), afterReclaim));
+        assertEquals("published", outboxStatus());
     }
 
     @Test

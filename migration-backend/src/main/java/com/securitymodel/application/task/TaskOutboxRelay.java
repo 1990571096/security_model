@@ -43,6 +43,10 @@ public class TaskOutboxRelay {
     private final int claimSeconds;
     private final int maxAttempts;
     private final List<Long> retryDelaysMs = new ArrayList<>();
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RelayLeadershipService leadership;
+    private Long leaderGeneration;
+    private boolean leadershipHeld;
 
     public TaskOutboxRelay(
             DispatchRuntimePolicy runtimePolicy,
@@ -79,12 +83,21 @@ public class TaskOutboxRelay {
         if (!runtimePolicy.runsRelay()) {
             return 0;
         }
+        if (!ensureLeadership()) {
+            return 0;
+        }
+        if (!renewLeadership()) {
+            return 0;
+        }
         LocalDateTime now = LocalDateTime.now();
         metrics.count(Event.EXPIRED_CLAIMS, outboxService.reclaimExpired(now));
         List<DispatchOutbox> claimed = outboxService.claimBatch(now, relayOwner, batchSize,
                 claimSeconds);
         int published = 0;
         for (DispatchOutbox outbox : claimed) {
+            if (!renewLeadership()) {
+                break;
+            }
             if (!outboxService.renewClaim(outbox, LocalDateTime.now(), claimSeconds)) {
                 metrics.count(Event.STALE_CLAIM);
                 continue;
@@ -112,6 +125,63 @@ public class TaskOutboxRelay {
             }
         }
         return published;
+    }
+
+    private boolean ensureLeadership() {
+        if (leadership == null) {
+            return true;
+        }
+        if (leadershipHeld) {
+            return true;
+        }
+        try {
+            com.securitymodel.domain.task.RelayLease lease =
+                    leadership.tryAcquireOrRenew(relayOwner);
+            if (lease == null) {
+                return false;
+            }
+            leaderGeneration = lease.getGeneration();
+            leadershipHeld = true;
+            return true;
+        } catch (RuntimeException exception) {
+            // Database outage: fail closed rather than becoming a second publisher.
+            leadershipHeld = false;
+            leaderGeneration = null;
+            log.warn("Relay 领导权检查失败，暂停领取: candidate={}, reason={}",
+                    relayOwner, exception.getMessage());
+            return false;
+        }
+    }
+
+    private boolean renewLeadership() {
+        if (leadership == null) {
+            return true;
+        }
+        if (!leadershipHeld || leaderGeneration == null) {
+            return false;
+        }
+        try {
+            if (leadership.renew(relayOwner, leaderGeneration)) {
+                return true;
+            }
+        } catch (RuntimeException exception) {
+            log.warn("Relay 领导权续约失败，暂停领取: candidate={}, generation={}, reason={}",
+                    relayOwner, leaderGeneration, exception.getMessage());
+        }
+        leadershipHeld = false;
+        leaderGeneration = null;
+        return false;
+    }
+
+    @jakarta.annotation.PreDestroy
+    public void releaseLeadership() {
+        if (leadership != null && leadershipHeld && leaderGeneration != null) {
+            try {
+                leadership.release(relayOwner, leaderGeneration);
+            } catch (RuntimeException ignored) {
+                // The lease expires on its own; shutdown must not block.
+            }
+        }
     }
 
     private void recordFailure(DispatchOutbox outbox, DispatchEvent event, Exception exception,

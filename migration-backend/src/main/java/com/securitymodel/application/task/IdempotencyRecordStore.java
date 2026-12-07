@@ -26,7 +26,9 @@ public class IdempotencyRecordStore {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void insertNew(Long ownerUserId, String operation, String key,
                           String requestHash, Long resourceId, LocalDateTime now) {
-        mapper.deleteExpired(ownerUserId, operation, key, now);
+        // Do not delete expired rows in this transaction: the extra range/gap lock on the
+        // unique key deadlocks with concurrent inserts for the same key. IdempotencyRecoveryJob
+        // owns expiry cleanup; a duplicate insert here is the expected single-winner signal.
         RequestIdempotencyRecord record = new RequestIdempotencyRecord();
         record.setOwnerUserId(ownerUserId);
         record.setOperation(operation);

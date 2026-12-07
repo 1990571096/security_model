@@ -10,8 +10,11 @@ import org.springframework.stereotype.Service;
 
 import java.io.File;
 import java.nio.file.*;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.UUID;
 
 @Service
 public class CleanSubsetExportExecutor {
@@ -22,6 +25,10 @@ public class CleanSubsetExportExecutor {
     private final String pythonExecutable;
     private final String pythonScript;
     private final long timeoutSeconds;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.securitymodel.infrastructure.config.InstanceIdentity instanceIdentity;
+    @org.springframework.beans.factory.annotation.Value("${security-model.export.lease-seconds:300}")
+    private long leaseSeconds = 300;
 
     public CleanSubsetExportExecutor(
             CleanSubsetExportTaskMapper mapper,
@@ -40,7 +47,12 @@ public class CleanSubsetExportExecutor {
 
     @Async("taskAsync")
     public void execute(Long exportId) {
-        if (mapper.claimForExecution(exportId, LocalDateTime.now()) != 1) {
+        String instanceId = instanceIdentity == null ? "instance-local" : instanceIdentity.id();
+        String claimToken = UUID.randomUUID().toString();
+        LocalDateTime now = LocalDateTime.now();
+        long lease = Math.max(30, leaseSeconds);
+        if (mapper.claimForExecution(exportId, instanceId, claimToken,
+                now.plusSeconds(lease), now) != 1) {
             return;
         }
         CleanSubsetExportService.ExportContext context = null;
@@ -59,7 +71,8 @@ public class CleanSubsetExportExecutor {
             Files.deleteIfExists(zipPart);
             Files.deleteIfExists(metadataPart);
             Path log = outputDir.resolve(prefix + ".export.log");
-            mapper.updateProgress(exportId, 20);
+            mapper.updateProgress(exportId, claimToken, 20,
+                    LocalDateTime.now().plusSeconds(lease));
             Process process = new ProcessBuilder(List.of(
                     pythonExecutable, pythonScript, "--export-clean-subset",
                     "--selection-file", context.selectionFile().toString(),
@@ -80,7 +93,8 @@ public class CleanSubsetExportExecutor {
                 }
                 throw new IllegalStateException("导出清洗数据集超时");
             }
-            mapper.updateProgress(exportId, 85);
+            mapper.updateProgress(exportId, claimToken, 85,
+                    LocalDateTime.now().plusSeconds(lease));
             if (process.exitValue() != 0 || !Files.isRegularFile(zipPart) || Files.size(zipPart) == 0) {
                 throw new IllegalStateException("Python 导出失败，请查看导出日志");
             }
@@ -88,15 +102,29 @@ public class CleanSubsetExportExecutor {
             if (Files.isRegularFile(metadataPart)) {
                 Files.move(metadataPart, metadata, StandardCopyOption.REPLACE_EXISTING);
             }
-            mapper.markSuccess(exportId, zip.toAbsolutePath().toString(),
-                    Files.exists(metadata) ? metadata.toAbsolutePath().toString() : null, LocalDateTime.now());
+            mapper.markSuccess(exportId, claimToken, zip.toAbsolutePath().toString(),
+                    Files.exists(metadata) ? metadata.toAbsolutePath().toString() : null,
+                    sha256(zip), LocalDateTime.now());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
-            mapper.markFailed(exportId, "EXPORT_INTERRUPTED", "导出线程被中断", LocalDateTime.now());
+            mapper.markFailed(exportId, claimToken, "EXPORT_INTERRUPTED", "导出线程被中断",
+                    LocalDateTime.now());
         } catch (Exception exception) {
-            mapper.markFailed(exportId, "EXPORT_FAILED",
+            mapper.markFailed(exportId, claimToken, "EXPORT_FAILED",
                     exception.getMessage() == null ? "清洗子集导出失败" : exception.getMessage(),
                     LocalDateTime.now());
         }
+    }
+
+    private String sha256(Path file) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        try (var input = Files.newInputStream(file)) {
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = input.read(buffer)) != -1) {
+                digest.update(buffer, 0, read);
+            }
+        }
+        return HexFormat.of().formatHex(digest.digest());
     }
 }

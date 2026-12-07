@@ -23,20 +23,61 @@ public class TaskExecutionQuotaPolicy {
     private final int maxRunning;
     private final int maxPerUser;
     private final long maxTimeoutSeconds;
+    private final TaskQuotaLedger quotaLedger;
 
+    public TaskExecutionQuotaPolicy(
+            PreDefenseTaskMapper taskMapper,
+            @Qualifier("taskAsync") ThreadPoolTaskExecutor executor,
+            ObjectMapper objectMapper,
+            int maxRunning, int maxPerUser, long maxTimeoutSeconds) {
+        this(taskMapper, executor, objectMapper, maxRunning, maxPerUser, maxTimeoutSeconds, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
     public TaskExecutionQuotaPolicy(
             PreDefenseTaskMapper taskMapper,
             @Qualifier("taskAsync") ThreadPoolTaskExecutor executor,
             ObjectMapper objectMapper,
             @Value("${security-model.executor.quota.max-running-tasks:4}") int maxRunning,
             @Value("${security-model.executor.quota.max-running-tasks-per-user:2}") int maxPerUser,
-            @Value("${security-model.executor.quota.max-task-timeout-seconds:3600}") long maxTimeoutSeconds) {
+            @Value("${security-model.executor.quota.max-task-timeout-seconds:3600}") long maxTimeoutSeconds,
+            TaskQuotaLedger quotaLedger) {
         this.taskMapper = taskMapper;
         this.executor = executor;
         this.objectMapper = objectMapper;
         this.maxRunning = maxRunning;
         this.maxPerUser = maxPerUser;
         this.maxTimeoutSeconds = maxTimeoutSeconds;
+        this.quotaLedger = quotaLedger;
+    }
+
+    /**
+     * Cross-instance path: the durable reservation is written in the caller's start/retry
+     * transaction. The local row count remains only a diagnostic snapshot.
+     */
+    public synchronized ObjectNode reserveAndBuildSnapshot(PreDefenseTask task, String runId,
+                                                            Integer attempt) {
+        ObjectNode snapshot = validateAndBuildSnapshot(task);
+        if (quotaLedger == null) {
+            // Unit-test construction only; the Spring constructor always supplies the ledger.
+            snapshot.put("reservationLedger", "disabled");
+            return snapshot;
+        }
+        quotaLedger.reserve(task.getTaskId(), runId, attempt, task.getOwnerUserId(),
+                maxRunning, maxPerUser);
+        snapshot.put("reservationLedger", "mysql");
+        snapshot.put("reservationRunId", runId);
+        snapshot.put("reservationAttempt", attempt);
+        return snapshot;
+    }
+
+    /** Terminal paths call this in the same transaction when possible; duplicate calls are no-ops. */
+    public boolean release(Long taskId, String runId, Integer attempt, String reason) {
+        return quotaLedger != null && quotaLedger.release(taskId, runId, attempt, reason);
+    }
+
+    public boolean releaseInTransaction(Long taskId, String runId, Integer attempt, String reason) {
+        return quotaLedger != null && quotaLedger.releaseInTransaction(taskId, runId, attempt, reason);
     }
 
     public synchronized ObjectNode validateAndBuildSnapshot(PreDefenseTask task) {
@@ -45,13 +86,15 @@ public class TaskExecutionQuotaPolicy {
         int userCount = (int) running.stream().filter(item -> sameOwner(task, item)).count();
         ThreadPoolExecutor pool = executor.getThreadPoolExecutor();
         if (pool.isShutdown() || pool.isTerminated()) {
-            throw new TaskCommandException("TASK_QUEUE_UNAVAILABLE: 当前执行池不再接收新任务");
+            throw new TaskCommandException("TASK_QUEUE_UNAVAILABLE", "当前执行池不再接收新任务");
         }
         if (maxRunning > 0 && running.size() >= maxRunning) {
-            throw new TaskCommandException("TASK_QUOTA_EXCEEDED: 当前运行任务数已达到系统上限 " + maxRunning);
+            throw new TaskCommandException("TASK_QUOTA_EXCEEDED",
+                    "当前运行任务数已达到系统上限 " + maxRunning);
         }
         if (maxPerUser > 0 && userCount >= maxPerUser) {
-            throw new TaskCommandException("TASK_USER_QUOTA_EXCEEDED: 当前用户运行任务数已达到上限 " + maxPerUser);
+            throw new TaskCommandException("TASK_USER_QUOTA_EXCEEDED",
+                    "当前用户运行任务数已达到上限 " + maxPerUser);
         }
         ObjectNode snapshot = objectMapper.createObjectNode();
         snapshot.put("maxRunningTasks", maxRunning);

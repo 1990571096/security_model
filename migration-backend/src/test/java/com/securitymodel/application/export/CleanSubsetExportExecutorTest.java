@@ -51,13 +51,13 @@ class CleanSubsetExportExecutorTest {
 
         CleanSubsetExportTaskMapper mapper = mock(CleanSubsetExportTaskMapper.class);
         CleanSubsetExportService service = mock(CleanSubsetExportService.class);
-        when(mapper.claimForExecution(eq(1L), any())).thenReturn(1);
+        when(mapper.claimForExecution(eq(1L), anyString(), anyString(), any(), any())).thenReturn(1);
         when(service.resolveContext(1L)).thenReturn(context);
 
         new CleanSubsetExportExecutor(mapper, service, new ExecutorProcessGuard(new ObjectMapper()),
                 "python", script.toString(), 1L).execute(1L);
 
-        verify(mapper).markFailed(eq(1L), eq("EXPORT_FAILED"), anyString(), any());
+        verify(mapper).markFailed(eq(1L), anyString(), eq("EXPORT_FAILED"), anyString(), any());
         Path zip = artifactRoot.resolve("clean-subset-exports").resolve("clean-subset-ratio-5.zip");
         assertFalse(Files.exists(zip), "a half-written ZIP must never become a success download");
         Path pidFile = artifactRoot.resolve("clean-subset-exports").resolve("stub.pid");
@@ -65,7 +65,8 @@ class CleanSubsetExportExecutorTest {
         long pid = Long.parseLong(Files.readString(pidFile).trim());
         assertFalse(java.lang.ProcessHandle.of(pid).map(java.lang.ProcessHandle::isAlive).orElse(false),
                 "timeout must terminate the whole child process");
-        verify(mapper, org.mockito.Mockito.never()).markSuccess(anyLong(), anyString(), any(), any());
+        verify(mapper, org.mockito.Mockito.never())
+                .markSuccess(anyLong(), anyString(), anyString(), any(), any(), any());
     }
 
     private boolean pythonAvailable() {

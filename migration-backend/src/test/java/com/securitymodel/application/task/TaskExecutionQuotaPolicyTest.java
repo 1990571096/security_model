@@ -43,7 +43,7 @@ class TaskExecutionQuotaPolicyTest {
 
         TaskCommandException exception = assertThrows(TaskCommandException.class,
                 () -> policy.validateAndBuildSnapshot(candidate(7L, "alice")));
-        assertEquals(true, exception.getMessage().startsWith("TASK_USER_QUOTA_EXCEEDED"));
+        assertEquals("TASK_USER_QUOTA_EXCEEDED", exception.getCode());
     }
 
     @Test
@@ -65,7 +65,7 @@ class TaskExecutionQuotaPolicyTest {
 
         TaskCommandException exception = assertThrows(TaskCommandException.class,
                 () -> policy.validateAndBuildSnapshot(candidate(9L, "carol")));
-        assertEquals(true, exception.getMessage().startsWith("TASK_QUOTA_EXCEEDED"));
+        assertEquals("TASK_QUOTA_EXCEEDED", exception.getCode());
     }
 
     @Test
@@ -76,7 +76,7 @@ class TaskExecutionQuotaPolicyTest {
 
         TaskCommandException exception = assertThrows(TaskCommandException.class,
                 () -> policy.validateAndBuildSnapshot(candidate(7L, "alice")));
-        assertEquals(true, exception.getMessage().startsWith("TASK_QUEUE_UNAVAILABLE"));
+        assertEquals("TASK_QUEUE_UNAVAILABLE", exception.getCode());
     }
 
     private TaskExecutionQuotaPolicy policy(int maxRunning, int maxPerUser) {

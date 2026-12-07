@@ -131,6 +131,8 @@ jobs:
             'scripts/dev/SecurityModelStack.Common.ps1',
             'scripts/dev/Start-SecurityModelStack.ps1',
             'scripts/dev/Stop-SecurityModelStack.ps1',
+            'scripts/dev/Start-SecurityModelMultiInstance.ps1',
+            'scripts/dev/Stop-SecurityModelMultiInstance.ps1',
             'scripts/dev/Start-FrontendStatic.ps1',
             'scripts/dev/Stop-FrontendStatic.ps1',
             'scripts/dev/Test-SecurityModelStackScripts.ps1',

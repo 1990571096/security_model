@@ -17,6 +17,9 @@ param(
     [string]$DispatchQueue = 'security-model.dispatch.worker',
     [string]$RetryQueuePrefix = 'security-model.dispatch.retry.',
     [long]$ExecutionTimeoutSeconds = 3600,
+    [int]$QuotaMaxRunningTasks = 4,
+    [int]$QuotaMaxRunningTasksPerUser = 2,
+    [string]$PythonExecutable = 'python',
     [long]$CleanupBudgetSeconds = 30,
     [long]$PersistBudgetSeconds = 30,
     [long]$AckBudgetSeconds = 30,
@@ -28,7 +31,8 @@ param(
     [switch]$EnableDeepSeek,
     [string]$DeepSeekKeyFile = $env:DEEPSEEK_API_KEY_FILE,
     [int]$HealthTimeoutSeconds = 120,
-    [ValidateSet('all', 'api', 'worker')][string]$Role = 'all'
+    [ValidateSet('all', 'api', 'worker')][string]$Role = 'all',
+    [string]$InstanceId = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -40,6 +44,12 @@ if ($SchemaName -notmatch '^security_model(_[a-z0-9_]+)?$') {
 }
 if ($Mode -eq 'db' -and $Role -ne 'api') {
     throw 'db 模式只允许 Role=api；独立 Worker 只能用于 rabbit 模式'
+}
+if ([string]::IsNullOrWhiteSpace($InstanceId)) {
+    $InstanceId = if ($Role -eq 'worker') { "worker-$WorkerPort" } elseif ($Role -eq 'api') { "api-$ApiPort" } else { "stack-$ApiPort" }
+}
+if ($InstanceId -notmatch '^[A-Za-z0-9._-]{1,128}$') {
+    throw "拒绝启动：InstanceId 只允许字母数字点横线下划线，当前=$InstanceId"
 }
 # Reject ambiguous textual IPs before any API/Worker process starts, and use the
 # same canonical string for the Java environment, ACK preflight and deployment state.
@@ -101,6 +111,7 @@ $env:SECURITY_MODEL_KNOWLEDGE_EMBEDDING_ENABLED = 'false'
 $env:SECURITY_MODEL_KNOWLEDGE_VECTOR_ENABLED = 'false'
 $env:SECURITY_MODEL_KNOWLEDGE_MODEL_ENABLED = 'false'
 $env:SECURITY_MODEL_DISPATCH_MODE = $Mode
+$env:SECURITY_MODEL_INSTANCE_ID = $InstanceId
 $env:RABBITMQ_HOST = $RabbitHost
 $env:RABBITMQ_PORT = "$RabbitPort"
 $env:RABBITMQ_USERNAME = $RabbitUser
@@ -122,6 +133,9 @@ $env:SECURITY_MODEL_DISPATCH_RABBIT_QUEUE = $DispatchQueue
 $env:SECURITY_MODEL_DISPATCH_RABBIT_RETRY_PREFIX = $RetryQueuePrefix
 $env:SECURITY_MODEL_EXECUTOR_PYTHON_TIMEOUT_SECONDS = "$ExecutionTimeoutSeconds"
 $env:SECURITY_MODEL_EXECUTOR_QUOTA_MAX_TASK_TIMEOUT_SECONDS = "$ExecutionTimeoutSeconds"
+$env:SECURITY_MODEL_EXECUTOR_QUOTA_MAX_RUNNING_TASKS = "$QuotaMaxRunningTasks"
+$env:SECURITY_MODEL_EXECUTOR_QUOTA_MAX_RUNNING_TASKS_PER_USER = "$QuotaMaxRunningTasksPerUser"
+$env:SECURITY_MODEL_EXECUTOR_PYTHON_EXECUTABLE = $PythonExecutable
 # rabbit 模式下让 /actuator/health 真正包含 broker 连接；db 模式不引入 Rabbit 健康项。
 $env:MANAGEMENT_HEALTH_RABBIT_ENABLED = $(if ($Mode -eq 'rabbit') { 'true' } else { 'false' })
 
@@ -132,6 +146,7 @@ $commonArgs = @(
     '--security-model.knowledge.embedding.enabled=false',
     '--security-model.knowledge.vector.enabled=false',
     '--security-model.knowledge.model.enabled=false',
+    "--security-model.instance.id=$InstanceId",
     "--spring.rabbitmq.addresses=$springRabbitAddress",
     "--spring.rabbitmq.host=$RabbitHost",
     "--spring.rabbitmq.port=$RabbitPort",
@@ -270,6 +285,7 @@ try {
         schema = $SchemaName
         mode = $Mode
         role = $Role
+        instanceId = $InstanceId
         apiPort = $ApiPort
         workerPort = $(if ($Mode -eq 'rabbit' -and $Role -in @('all', 'worker')) { $WorkerPort } else { $null })
         dbHost = $DbHost
@@ -283,6 +299,9 @@ try {
         dispatchQueue = $DispatchQueue
         retryQueuePrefix = $RetryQueuePrefix
         executionTimeoutSeconds = $ExecutionTimeoutSeconds
+        quotaMaxRunningTasks = $QuotaMaxRunningTasks
+        quotaMaxRunningTasksPerUser = $QuotaMaxRunningTasksPerUser
+        pythonExecutable = $PythonExecutable
         ackBudgetChecked = $ackBudgetChecked
         ackBudget = $script:ackBudgetResult
         jarPath = $JarPath

@@ -165,11 +165,33 @@ Assert-True ($ambiguousStart -match '有歧义') "启动脚本未给出有歧义
 Assert-True ($ambiguousStart -notmatch 'api starting|worker starting') '有歧义的 RabbitHost 已在报错前启动进程'
 Assert-True (!(Test-Path -LiteralPath (Join-Path $ambiguousRoot 'state.json'))) '有歧义的 RabbitHost 仍写出了 state.json'
 Remove-Item -LiteralPath $ambiguousRoot -Recurse -Force -ErrorAction SilentlyContinue
+
+# 8) M2 多实例入口：端口冲突必须在创建目录、启动进程前拒绝；已有 state 不得覆盖。
+$m2PortRoot = Join-Path ([IO.Path]::GetTempPath()) "security-model-m2-ports-$PID"
+Remove-Item -LiteralPath $m2PortRoot -Recurse -Force -ErrorAction SilentlyContinue
+$m2PortOut = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Start-SecurityModelMultiInstance.ps1') `
+    -SchemaName security_model_m2_ci -StateRoot $m2PortRoot `
+    -LbPort 30980 -ApiAPort 30981 -ApiBPort 30981 -WorkerPort 30983 2>&1 | Out-String
+Assert-True ($LASTEXITCODE -ne 0) 'M2 重复 API 端口未被拒绝'
+Assert-True ($m2PortOut -match '端口必须互不相同') "M2 端口冲突缺少明确原因: $m2PortOut"
+Assert-True (!(Test-Path -LiteralPath $m2PortRoot)) 'M2 端口冲突仍创建了 StateRoot'
+
+$m2ExistingRoot = Join-Path ([IO.Path]::GetTempPath()) "security-model-m2-existing-$PID"
+New-Item -ItemType Directory -Force -Path $m2ExistingRoot | Out-Null
+'{}' | Set-Content -LiteralPath (Join-Path $m2ExistingRoot 'state.json') -Encoding utf8
+$m2ExistingOut = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Start-SecurityModelMultiInstance.ps1') `
+    -SchemaName security_model_m2_ci -StateRoot $m2ExistingRoot `
+    -DbPassword dummy -JwtSecret ('x' * 32) 2>&1 | Out-String
+Assert-True ($LASTEXITCODE -ne 0) 'M2 已有 state 仍被允许启动'
+Assert-True ($m2ExistingOut -match '已有运行记录') "M2 已有 state 缺少拒绝原因: $m2ExistingOut"
+Assert-True ((Get-Content -LiteralPath (Join-Path $m2ExistingRoot 'state.json') -Raw).Trim() -eq '{}') 'M2 已有 state 被覆盖'
+Remove-Item -LiteralPath $m2ExistingRoot -Recurse -Force -ErrorAction SilentlyContinue
+
 Remove-Item -LiteralPath $gateStateRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failures.Count -gt 0) {
     foreach ($failure in $failures) { Write-Host "FAIL $failure" }
     exit 1
 }
-Write-Host 'deployment script targeted checks OK: quoting, defaults, identity refusal, state retention, gate fail-closed'
+Write-Host 'deployment script targeted checks OK: quoting, defaults, identity refusal, state retention, gate fail-closed, m2 port/state guards'
 exit 0

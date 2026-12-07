@@ -1,0 +1,222 @@
+{
+  "schemaVersion": 1,
+  "phase": "M2",
+  "generatedAt": "2026-12-07T17:00:00+08:00",
+  "branch": "feature/r3-dispatch-idempotency",
+  "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
+  "gitSha": "M2_SHA_PLACEHOLDER",
+  "stageOutcome": "pending-review",
+  "topology": {
+    "loadBalancer": "127.0.0.1:31080",
+    "apiA": "127.0.0.1:31081",
+    "apiB": "127.0.0.1:31082",
+    "worker": "127.0.0.1:31083",
+    "schema": "security_model_r4_m2_20261207",
+    "vhost": "security_model_r4_m1_20261206",
+    "rabbit": "127.0.0.1:5673"
+  },
+  "checks": [
+    {
+      "checkId": "M2-01",
+      "outcome": "passed",
+      "observed": {
+        "concurrentSameKey": 20,
+        "status201": 20,
+        "taskId": "2129840713078722562",
+        "instances": ["api-a", "api-b"],
+        "sameKeyDifferentBody": 409,
+        "sameKeyDifferentUser": 201,
+        "unauthenticated": 401,
+        "replay": 201
+      },
+      "assertions": [
+        "concurrent same-key requests produce one business result",
+        "different users do not share an idempotency key",
+        "failed requests leave no task row"
+      ],
+      "evidence": ["tmp/m2-01-acceptance2.json", "scripts/dev/m2_01_acceptance.py"]
+    },
+    {
+      "checkId": "M2-02",
+      "outcome": "passed",
+      "observed": {
+        "accepted": 4,
+        "quotaExceeded": 15,
+        "userQuotaExceeded": 1,
+        "global": 4,
+        "user1": 3,
+        "user4": 1,
+        "afterCancelGlobal": 3,
+        "afterCancelUser1": 2,
+        "released": 5,
+        "reserved": 3
+      },
+      "assertions": [
+        "cross-instance start never exceeds global or per-user limits",
+        "quota errors use stable codes",
+        "cancel releases exactly once",
+        "replayed start adds no reservation"
+      ],
+      "evidence": ["tmp/m2-02-quota2.json", "scripts/dev/m2_02_quota.py"]
+    },
+    {
+      "checkId": "M2-03",
+      "outcome": "passed",
+      "observed": {
+        "createTaskId": "2129842879206051841",
+        "replaySameTask": true,
+        "killedApi": "api-a",
+        "lbRemovedAfterSeconds": 2.85,
+        "recheckLbRemovedAfterSeconds": 3.92,
+        "readViaB": 200,
+        "newWriteViaB": 201,
+        "relayGenerationBefore": 7,
+        "relayGenerationAfter": 8
+      },
+      "assertions": [
+        "response loss after commit is recovered by replay on the other API",
+        "LB removes the failed API and B serves reads and writes",
+        "no duplicate task rows"
+      ],
+      "evidence": ["tmp/m2-03-failover.json", "tmp/m2-03-failover2.json", "scripts/dev/m2_03_failover.py"]
+    },
+    {
+      "checkId": "M2-04",
+      "outcome": "passed",
+      "observed": {
+        "relayLeadershipIT": "1/1",
+        "outboxConvergenceIT": "6/6",
+        "staleRelayGenerationRenew": false,
+        "staleRelayGenerationReleaseChangedHolder": false,
+        "lateClaimConfirmationAccepted": false,
+        "nextClaimTokenPreserved": true,
+        "liveApiKillRelayTakeover": "generation 7 -> 8"
+      },
+      "assertions": [
+        "only one Relay holder may claim Outbox",
+        "a killed holder is replaced after lease expiry",
+        "an old generation cannot renew or release the survivor's lease",
+        "a late confirmation with an old claim token cannot overwrite the next claim"
+      ],
+      "evidence": [
+        "migration-backend/target/failsafe-reports/com.securitymodel.application.task.RelayLeadershipIT.txt",
+        "migration-backend/target/failsafe-reports/com.securitymodel.application.task.DispatchOutboxConvergenceIT.txt"
+      ]
+    },
+    {
+      "checkId": "M2-05",
+      "outcome": "passed",
+      "observed": {
+        "normalExportId": 3,
+        "normalZipSha256": "996483053f336595adcadba2e289e23fa02d335d136d60f06231bd4f779930ee",
+        "aAndBDownloadEqual": true,
+        "unauthorizedDownload": 403,
+        "bStartupDuringActiveExportPreservedOwner": true,
+        "recoveryExportId": 4,
+        "recoveryScanned": 1,
+        "recoveryRecovered": 1,
+        "recoveredStatus": "failed",
+        "recoveredErrorCode": "EXPORT_INTERRUPTED",
+        "partDownload": 400,
+        "retryWithoutAdapter": "EXPORT_FAILED: 未配置 Python 算法适配器",
+        "retryWithAdapterStatus": "success",
+        "retryZipSha256": "6b9f4ccbecd737a9dba6c3c0c2a999b9bfd8459a391359fd57ffd0effff4671d",
+        "retryAAndBDownloadEqual": true
+      },
+      "assertions": [
+        "B startup does not disturb A's active export",
+        "A and B download the same ZIP bytes",
+        "unauthorized users cannot download",
+        "an expired export converges to an explicit failure and can be retried",
+        "a .part file is never downloadable"
+      ],
+      "evidence": [
+        "tmp/m2-05-a.zip",
+        "tmp/m2-05-b.zip",
+        "tmp/m2-05-recovery-a.zip",
+        "tmp/m2-05-recovery-b.zip",
+        "tmp/deploy-stack/m2-final/api-b/api.log"
+      ]
+    },
+    {
+      "checkId": "M2-06",
+      "outcome": "passed",
+      "observed": {
+        "requests": 40,
+        "apiA": 20,
+        "apiB": 20,
+        "distinctResponseHashes": 1,
+        "responseSha256": "20b2a928ac76e0386a9c59a7ab4e4d809f70bf4a08674a3b58b8f80005137c5f",
+        "directAAndBSameHash": true,
+        "taskId": "2129842891969335300",
+        "finalSmokeRun": {
+          "requests": 40,
+          "apiA": 20,
+          "apiB": 20,
+          "distinctResponseHashes": 1,
+          "allOk": true,
+          "directInstances": ["api-a", "api-b"]
+        }
+      },
+      "assertions": [
+        "at least one request is served by each API",
+        "the same task has one terminal representation",
+        "reads are authorized consistently"
+      ],
+      "evidence": ["tmp/m2-06-reads.json", "tmp/m2-06-reads-smoke2.json", "scripts/dev/m2_06_reads.py"]
+    }
+  ],
+  "testGate": {
+    "command": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it",
+    "unitTests": 400,
+    "integrationTests": 144,
+    "failures": 0,
+    "errors": 0,
+    "exitCode": 0,
+    "log": "tmp/m2-full-verify3.log",
+    "scriptRegression": "scripts/dev/Test-SecurityModelStackScripts.ps1 exit 0",
+    "finalStackSmoke": {
+      "started": true,
+      "lbBackendsUp": 2,
+      "readCheck": "tmp/m2-06-reads-smoke2.json",
+      "stopDrain": "task drain confirmed running=0",
+      "stopExitCode": 0
+    }
+  },
+  "migration": {
+    "script": "sql/security_model_m2_multi_instance.sql",
+    "appliedBy": [
+      "scripts/dev/InitializeSecurityModelDatabase.ps1",
+      "scripts/r4/R4.PrepareDatabase.ps1"
+    ],
+    "newTables": [
+      "sys_task_quota_capacity",
+      "sys_task_quota_reservation",
+      "sys_dispatch_relay_lease"
+    ],
+    "exportColumns": [
+      "owner_instance_id",
+      "claim_token",
+      "lease_until",
+      "zip_sha256"
+    ],
+    "trigger": "trg_pre_defense_quota_release"
+  },
+  "rollback": {
+    "target": "M1 2e4b7dac4237b11f3e093244a47d12c0d251d270",
+    "steps": [
+      "stop new writes and drain Outbox, intents and running tasks",
+      "stop B and Worker, then A and the load balancer",
+      "deploy the M1 jar as one API plus one Worker",
+      "keep the M2 tables; M1 ignores them and the quota trigger is a no-op without reserved rows",
+      "for a complete schema rollback drop the trigger and the three M2 tables"
+    ]
+  },
+  "outOfScope": [
+    "production deployment",
+    "cross-host topology",
+    "real LDD or GPU training",
+    "two Workers",
+    "high availability of MySQL, RabbitMQ or the load balancer"
+  ]
+}

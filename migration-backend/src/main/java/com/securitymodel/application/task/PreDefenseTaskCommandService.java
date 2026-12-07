@@ -259,6 +259,8 @@ public class PreDefenseTaskCommandService {
         if (updated != 1) {
             throw new TaskCommandException("任务状态已变化，请刷新后重试");
         }
+        taskExecutionQuotaPolicy.releaseInTransaction(taskId, task.getCurrentRunId(), task.getCurrentAttempt(),
+                "TASK_CANCELED");
         dispatchIntentService.abandon(taskId, task.getCurrentRunId(), task.getCurrentAttempt(),
                 "TASK_CANCELED", LocalDateTime.now());
         if (dispatchRuntimePolicy.directDispatchOwnedByApi()) {
@@ -529,7 +531,8 @@ public class PreDefenseTaskCommandService {
         DefenseTaskRequest request;
         try {
             request = buildExecutionRequest(task, runId, attempt, lease, approvedPlan);
-            ObjectNode quota = taskExecutionQuotaPolicy.validateAndBuildSnapshot(task);
+            ObjectNode quota = taskExecutionQuotaPolicy.reserveAndBuildSnapshot(
+                    task, request.getRunId(), request.getAttempt());
             LocalDateTime startTime = LocalDateTime.now();
             request.setAcceptedAt(startTime);
             String snapshot = appendExecutionSnapshot(task, request, startTime, quota, lease);

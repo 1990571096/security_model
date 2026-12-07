@@ -6,7 +6,9 @@ import com.securitymodel.application.audit.CurrentUserService;
 import com.securitymodel.domain.task.RequestIdempotencyRecord;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
 import java.nio.charset.StandardCharsets;
@@ -25,16 +27,38 @@ public class RequestIdempotencyService {
     private final IdempotencyRecordStore store;
     private final CurrentUserService currentUserService;
     private final ObjectMapper objectMapper;
+    private final long inFlightWaitMillis;
+    private final TransactionTemplate businessTransaction;
 
     public RequestIdempotencyService(IdempotencyRecordStore store,
                                      CurrentUserService currentUserService,
                                      ObjectMapper objectMapper) {
+        this(store, currentUserService, objectMapper, 0, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RequestIdempotencyService(
+            IdempotencyRecordStore store,
+            CurrentUserService currentUserService,
+            ObjectMapper objectMapper,
+            @org.springframework.beans.factory.annotation.Value(
+                    "${security-model.idempotency.in-flight-wait-ms:5000}") long inFlightWaitMillis,
+            PlatformTransactionManager transactionManager) {
         this.store = store;
         this.currentUserService = currentUserService;
         this.objectMapper = objectMapper;
+        this.inFlightWaitMillis = Math.max(0, inFlightWaitMillis);
+        this.businessTransaction = transactionManager == null ? null : new TransactionTemplate(transactionManager);
+        if (this.businessTransaction != null) {
+            this.businessTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        }
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    /**
+     * The claim and the duplicate wait run outside a business transaction. Holding a pooled
+     * connection while a duplicate polls REQUIRES_NEW would exhaust Hikari under concurrent
+     * same-key requests; only the winning action plus its success record share a transaction.
+     */
     public IdempotencyResult execute(String operation, String key, Object request,
                                      Long resourceId, Supplier<IdempotencyResult> action) {
         if (key == null) {
@@ -83,15 +107,68 @@ public class RequestIdempotencyService {
             return complete(record, resourceId, action);
         }
         if (RequestIdempotencyRecord.PROCESSING.equals(record.getStatus())) {
-            throw new IdempotencyConflictException("REQUEST_IN_PROGRESS",
-                    "相同幂等键的请求正在处理中，请稍后重试");
+            return awaitInFlight(ownerUserId, operation, key, requestHash);
         }
         throw new IdempotencyConflictException("REQUEST_IN_PROGRESS",
                 "相同幂等键的请求状态未知，请稍后重试");
     }
 
+    /**
+     * Cross-instance duplicate: the winner already committed the claim but has not committed
+     * its business transaction yet. Waiting briefly lets the duplicate return the same stored
+     * result instead of turning a committed request into an avoidable 409.
+     */
+    private IdempotencyResult awaitInFlight(Long ownerUserId, String operation, String key,
+                                            String requestHash) {
+        long deadline = System.nanoTime() + inFlightWaitMillis * 1_000_000L;
+        while (inFlightWaitMillis > 0 && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+            RequestIdempotencyRecord latest = store.find(ownerUserId, operation, key);
+            if (latest == null) {
+                break;
+            }
+            if (!requestHash.equals(latest.getRequestHash())) {
+                throw new IdempotencyConflictException("IDEMPOTENCY_KEY_REUSED",
+                        "相同幂等键对应了不同的请求内容");
+            }
+            if (RequestIdempotencyRecord.SUCCEEDED.equals(latest.getStatus())) {
+                try {
+                    return new IdempotencyResult(latest.getResponseCode(),
+                            objectMapper.readTree(latest.getResponseBody()));
+                } catch (Exception exception) {
+                    throw new IdempotencyConflictException("IDEMPOTENCY_RESPONSE_INVALID",
+                            "幂等响应记录无法读取");
+                }
+            }
+            if (RequestIdempotencyRecord.FAILED.equals(latest.getStatus())) {
+                throw new IdempotencyConflictException("REQUEST_REQUIRES_RECONCILIATION",
+                        "该幂等键的记录在提交前中断，需人工核对业务事实后重试");
+            }
+        }
+        throw new IdempotencyConflictException("REQUEST_IN_PROGRESS",
+                "相同幂等键的请求正在处理中，请稍后重试");
+    }
+
     private IdempotencyResult complete(RequestIdempotencyRecord record, Long resourceId,
                                        Supplier<IdempotencyResult> action) {
+        if (businessTransaction == null) {
+            return completeInTransaction(record, resourceId, action);
+        }
+        IdempotencyResult result = businessTransaction.execute(status ->
+                completeInTransaction(record, resourceId, action));
+        if (result == null) {
+            throw new TaskCommandException("IDEMPOTENCY_TRANSACTION_INCOMPLETE: 幂等事务未返回结果");
+        }
+        return result;
+    }
+
+    private IdempotencyResult completeInTransaction(RequestIdempotencyRecord record, Long resourceId,
+                                                   Supplier<IdempotencyResult> action) {
         registerRollbackCleanup(record.getRecordId());
         try {
             IdempotencyResult result = action.get();

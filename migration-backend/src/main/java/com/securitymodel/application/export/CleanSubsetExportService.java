@@ -17,6 +17,7 @@ import org.springframework.util.StringUtils;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.regex.Matcher;
@@ -34,6 +35,10 @@ public class CleanSubsetExportService {
     private final OperationAuditService operationAuditService;
     private final CurrentUserService currentUserService;
     private final TaskAccessGuard taskAccessGuard;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.securitymodel.infrastructure.config.InstanceIdentity instanceIdentity;
+    @org.springframework.beans.factory.annotation.Value("${security-model.export.lease-seconds:300}")
+    private long exportLeaseSeconds = 300;
 
     public CleanSubsetExportService(
             CleanSubsetExportTaskMapper exportMapper,
@@ -168,8 +173,11 @@ public class CleanSubsetExportService {
         }
 
         resolveRatio(task, ratio);
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime leaseUntil = now.plusSeconds(Math.max(30, exportLeaseSeconds));
         if (exportTask == null) {
-            exportMapper.insertIfAbsent(taskId, ratio, currentUserService.username());
+            exportMapper.insertIfAbsent(taskId, ratio, currentUserService.username(),
+                    instanceId(), leaseUntil);
             exportTask = exportMapper.findByTaskAndRatio(taskId, ratio);
             if (exportTask == null) {
                 throw new IllegalStateException("导出任务创建失败");
@@ -179,6 +187,7 @@ public class CleanSubsetExportService {
             if (exportMapper.resetForRetry(exportId, previousStatus) != 1) {
                 return exportMapper.selectById(exportId);
             }
+            exportMapper.assignPendingOwner(exportId, instanceId(), leaseUntil);
             exportTask = exportMapper.selectById(exportId);
         }
         operationAuditService.recordExport(
@@ -235,6 +244,10 @@ public class CleanSubsetExportService {
             Path target = Path.of(exportTask.getFilePath()).toRealPath();
             if (target.startsWith(root) && target.getFileName().toString().endsWith(".zip")
                     && Files.isRegularFile(target) && Files.isReadable(target) && Files.size(target) > 0) {
+                if (StringUtils.hasText(exportTask.getZipSha256())
+                        && !exportTask.getZipSha256().equals(sha256(target))) {
+                    return Optional.empty();
+                }
                 return Optional.of(target);
             }
         } catch (IOException | IllegalArgumentException ignored) {
@@ -370,5 +383,29 @@ public class CleanSubsetExportService {
 
     public record ExportContext(PreDefenseTask task, CleanSubsetExportTask exportTask,
                                 Path artifactRoot, Path datasetRoot, Path selectionFile) {
+    }
+
+    String instanceId() {
+        return instanceIdentity == null ? "instance-local" : instanceIdentity.id();
+    }
+
+    long leaseSeconds() {
+        return Math.max(30, exportLeaseSeconds);
+    }
+
+    private String sha256(Path file) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            try (var input = Files.newInputStream(file)) {
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = input.read(buffer)) != -1) {
+                    digest.update(buffer, 0, read);
+                }
+            }
+            return java.util.HexFormat.of().formatHex(digest.digest());
+        } catch (Exception exception) {
+            return "";
+        }
     }
 }
