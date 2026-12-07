@@ -1,68 +1,79 @@
 {
   "schemaVersion": 1,
-  "phase": "M1-rework-4",
-  "generatedAt": "2026-12-07T10:20:50.3436101+08:00",
+  "phase": "M1-rework-5",
+  "generatedAt": "2026-12-07T11:17:47.8566866+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineSha": "a52fba09ada0fc644f4e897197f380071f790b06",
-  "gitSha": "0335996bacf2fa99b59f761d9e27c8c1f9ee4d85",
+  "gitSha": "08f30b74538afa33b665be9a95a5aa760cf1870f",
   "stageOutcome": "pending-review",
   "checks": [
     {
       "checkId": "P1-ACK-BUDGET",
-      "gitSha": "0335996bacf2fa99b59f761d9e27c8c1f9ee4d85",
+      "gitSha": "08f30b74538afa33b665be9a95a5aa760cf1870f",
       "round": "current",
       "outcome": "passed",
       "observed": {
-        "localSamePort": {
-          "node": "r4test@localhost",
-          "amqpHost": "127.0.0.1",
-          "amqpPort": 5672,
-          "matchedListener": "127.0.0.1:5672",
-          "verified": true
-        },
-        "remoteSamePort": {
-          "node": "rabbit@remote.example",
-          "reportedListener": "127.0.0.1:5672",
-          "amqpHost": "127.0.0.1",
-          "amqpPort": 5672,
+        "wildcardV4ToV6": {
+          "listener": "0.0.0.0:56149",
+          "amqpHost": "::1",
+          "amqpPort": 56149,
           "exitCode": 1,
-          "message": "Broker 目标不属于本机：rabbitmqctl 节点 rabbit@remote.example 的宿主机无法判定为本机；M1 仅接受可验证的单机直连，拒绝远端回环或无法唯一确认的目标"
+          "message": "Broker 目标不一致：通配监听 0.0.0.0 只覆盖 IPv4"
         },
-        "localIpv6Listener": {
-          "node": "r4test@localhost",
-          "listener": "[::1]:5672",
-          "amqpHost": "127.0.0.1",
-          "amqpPort": 5672,
-          "exitCode": 1
-        },
-        "localWrongPort": {
-          "node": "r4test@localhost",
-          "listener": "127.0.0.1:5672",
-          "amqpHost": "127.0.0.1",
-          "amqpPort": 5673,
-          "exitCode": 1
-        },
-        "standardLowTimeoutCurrent": {
-          "node": "r4test@localhost",
-          "amqpPort": 5673,
-          "queuePolicyConsumerTimeoutMs": 60000,
-          "effectiveConsumerTimeoutMs": 60000,
-          "requiredConsumerTimeoutMs": 3690000,
+        "loopbackWrongHost": {
+          "listener": "127.0.0.1:56149",
+          "amqpHost": "127.0.0.2",
+          "amqpPort": 56149,
           "exitCode": 1,
-          "apiStopped": true,
-          "workerStarted": false,
-          "stateWritten": false,
-          "portsListening": false
+          "message": "Broker 目标不一致"
         },
-        "positiveCurrent": {
+        "sameAddress": {
+          "listener": "127.0.0.1:56149",
+          "amqpHost": "127.0.0.1",
+          "amqpPort": 56149,
+          "exitCode": 0,
+          "verified": true,
+          "matchKind": "listener-interface"
+        },
+        "wildcardV4Loopback": {
+          "listener": "0.0.0.0:56149",
+          "amqpHost": "127.0.0.1",
+          "amqpPort": 56149,
+          "exitCode": 0,
+          "verified": true,
+          "matchKind": "listener-wildcard-ipv4-local"
+        },
+        "wildcardV6Loopback": {
+          "listener": "::",
+          "amqpHost": "::1",
+          "amqpPort": 56149,
+          "exitCode": 0,
+          "verified": true,
+          "matchKind": "listener-wildcard-ipv6-local"
+        },
+        "standardStart": {
+          "schema": "security_model_r4_m1_fix_20261206",
           "node": "r4test@localhost",
           "amqpHost": "127.0.0.1",
           "amqpPort": 5673,
+          "exitCode": 0,
+          "apiPid": 3232,
+          "workerPid": 9624,
+          "apiPort": 30858,
+          "workerPort": 30859,
+          "workerStarted": true,
+          "ackBudgetChecked": true,
           "effectiveConsumerTimeoutMs": 7200000,
           "requiredConsumerTimeoutMs": 3690000,
-          "marginMs": 3510000,
+          "marginMs": 3510000
+        },
+        "standardDrain": {
+          "exitCode": 0,
           "brokerChecked": true,
-          "drainPass": true
+          "pass": true,
+          "matchedListener": "127.0.0.1:5673",
+          "matchKind": "listener-interface",
+          "retryQueueCount": 3
         },
         "historicalWrongTargetAtoB": {
           "node": "r4test@localhost",
@@ -74,19 +85,20 @@
       },
       "evidence": [
         "scripts/r4/R4.Common.ps1",
-        "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/local-same-port.log",
-        "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/remote-same-port.log",
-        "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/local-ipv6-listener.log",
-        "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/local-wrong-port.log",
-        "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/standard-start-low-timeout-current.log",
-        "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/rabbit-correct-new.json",
-        "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/db-only-new.json",
-        "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/gate-summary.json"
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/wildcard-v4-to-v6.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/loopback-wrong-host.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/same-address.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/wildcard-v4-loopback.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/wildcard-v6-loopback.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/standard-start.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/standard-start/state-stopped-20261207-111107188.json",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/standard-drain.json",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/gate-summary.json"
       ]
     },
     {
       "checkId": "P1-DRAIN",
-      "gitSha": "0335996bacf2fa99b59f761d9e27c8c1f9ee4d85",
+      "gitSha": "08f30b74538afa33b665be9a95a5aa760cf1870f",
       "round": "current",
       "outcome": "passed",
       "observed": {
@@ -114,10 +126,20 @@
         "explicitRabbitSkip": {
           "exitCode": 1,
           "message": "拒绝 -SkipBroker：显式传入 Rabbit 目标时不能跳过 Broker 检查"
+        },
+        "sharedBindingWildcardV4ToV6": {
+          "listener": "0.0.0.0:56149",
+          "stateAmqpHost": "::1",
+          "stateAmqpPort": 56149,
+          "exitCode": 1,
+          "message": "Drain 复用 Broker 绑定，在读取队列前拒绝"
         }
       },
       "evidence": [
+        "scripts/r4/R4.Common.ps1",
         "scripts/r4/R4.DrainCheck.ps1",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/drain-wildcard-v4-to-v6.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p1/standard-drain.json",
         "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/rabbit-skip-broker.log",
         "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/rabbit-correct-new.json",
         "tmp/r4-m1-evidence/M1-gates-binding-20261207/rework4/gate-summary.json",
@@ -177,7 +199,7 @@
     },
     {
       "checkId": "P2-SWITCH-DOC",
-      "gitSha": "0335996bacf2fa99b59f761d9e27c8c1f9ee4d85",
+      "gitSha": "08f30b74538afa33b665be9a95a5aa760cf1870f",
       "round": "current",
       "outcome": "passed",
       "observed": {
@@ -490,21 +512,21 @@
   ],
   "testGate": {
     "command": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it",
-    "sourceSha": "0335996bacf2fa99b59f761d9e27c8c1f9ee4d85",
-    "log": "tmp/r4-m1-rerepair4b-verify.log",
+    "sourceSha": "08f30b74538afa33b665be9a95a5aa760cf1870f",
+    "log": "tmp/r4-m1-rerepair5-verify.log",
     "build": "SUCCESS",
     "unitTests": 400,
     "integrationTests": 142,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "duration": "3:00",
-    "note": "First rerun hit MySQL Too many connections in two VabSeedMySqlIT cases; after connections were released the same command passed 400 unit + 142 integration tests."
+    "duration": "3:02",
+    "note": "Rerun on exact-IP source 08f30b7; 400 unit + 142 integration tests passed with zero failures, errors, or skips."
   },
   "ci": {
     "status": "completed",
-    "runId": "47734153091",
-    "headSha": "0335996bacf2fa99b59f761d9e27c8c1f9ee4d85",
+    "runId": "47740709176",
+    "headSha": "08f30b74538afa33b665be9a95a5aa760cf1870f",
     "conclusion": "success",
     "jobs": {
       "backend": "success",
@@ -513,13 +535,14 @@
       "deployment-scripts": "success",
       "init-scripts": "success"
     },
-    "url": "https://github.com/1990571096/security_model/actions/runs/47734153091",
-    "note": "run head equals source commit 0335996; five jobs all success",
-    "sourceRunId": "47734153091",
-    "docsRunId": "47735131710",
-    "docsHeadSha": "811ae2ed395eb7d1b6115f0a5f8933a4dd2e6163",
-    "docsConclusion": "success",
-    "docsUrl": "https://github.com/1990571096/security_model/actions/runs/47735131710"
+    "url": "https://github.com/1990571096/security_model/actions/runs/47740709176",
+    "note": "run head equals source commit 08f30b7; five jobs all success",
+    "sourceRunId": "47740709176",
+    "docsRunId": "pending",
+    "docsHeadSha": "pending",
+    "docsConclusion": "pending",
+    "docsUrl": "pending",
+    "sourceHeadSha": "08f30b74538afa33b665be9a95a5aa760cf1870f"
   },
   "temporaryResources": {
     "appPortsStopped": [
@@ -537,7 +560,9 @@
       30854,
       30855,
       30856,
-      30857
+      30857,
+      30858,
+      30859
     ],
     "servicesRunning": [
       3306,
