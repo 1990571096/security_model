@@ -15,7 +15,7 @@
 | 本轮送审源码 SHA | `2186a7cd6179c3490d46f3331d9c4964877560a1` |
 | 源码提交 | `2186a7c fix(m1): bind ack and drain gates to worker broker target` |
 | 上一轮源码 | `e8229285f88ff3e47d408896406b9d54a5df8816` |
-| 验收文档 | 本文件与 `31-m1-acceptance.json` 的 docs 提交，位于 `2186a7c` 之后 |
+| 验收文档 | 本文件与 `31-m1-acceptance.json` 的 docs 提交，位于 `2186a7c` 之后；文档提交只改验收材料，不改变 Java 业务代码 |
 | 远端 CI | run `47729763362`，head `2186a7cd6179c3490d46f3331d9c4964877560a1`，见 §5.2 |
 | 运行 jar | `migration-backend/target/security-model-backend-0.1.0-SNAPSHOT.jar`；Java 业务代码与 `dc28f01` 一致，本轮只改部署/验收脚本 |
 
