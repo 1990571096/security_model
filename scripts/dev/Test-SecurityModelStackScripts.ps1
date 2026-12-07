@@ -132,6 +132,28 @@ Set-FakeR4Listener '127.0.0.1'
 $sameBinding = Assert-R4BrokerEndpointBinding -RabbitCtl $fakeCtl -NodeName 'r4test@localhost' `
     -AmqpHost '127.0.0.1' -AmqpPort 56149
 Assert-True ($sameBinding.verified -eq $true) '同地址同端口未被接受'
+Assert-True ($sameBinding.amqpHost -eq '127.0.0.1') '绑定结果未返回规范地址'
+
+# 7) 有歧义的 IPv4 文本必须在启动进程前被拒绝，避免 PowerShell 与 JDK 解析成不同地址。
+$ambiguousRejected = $false
+try {
+    Resolve-R4CanonicalIpText '0177.0.0.1' | Out-Null
+} catch {
+    $ambiguousRejected = $_.Exception.Message -match '有歧义'
+}
+Assert-True $ambiguousRejected '0177.0.0.1 未被识别为有歧义的 IP 文本'
+Assert-True ((Resolve-R4CanonicalIpText '127.0.0.1') -eq '127.0.0.1') '规范 IPv4 未返回原地址'
+
+$ambiguousRoot = Join-Path ([IO.Path]::GetTempPath()) "security-model-ambiguous-start-$PID"
+Remove-Item -LiteralPath $ambiguousRoot -Recurse -Force -ErrorAction SilentlyContinue
+$ambiguousStart = & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'Start-SecurityModelStack.ps1') `
+    -Mode rabbit -SchemaName security_model -StateRoot $ambiguousRoot `
+    -RabbitHost '0177.0.0.1' -ApiPort 30971 -WorkerPort 30972 2>&1 | Out-String
+Assert-True ($LASTEXITCODE -ne 0) '有歧义的 RabbitHost 未被启动脚本拒绝'
+Assert-True ($ambiguousStart -match '有歧义') "启动脚本未给出有歧义 IP 的拒绝原因: $ambiguousStart"
+Assert-True ($ambiguousStart -notmatch 'api starting|worker starting') '有歧义的 RabbitHost 已在报错前启动进程'
+Assert-True (!(Test-Path -LiteralPath (Join-Path $ambiguousRoot 'state.json'))) '有歧义的 RabbitHost 仍写出了 state.json'
+Remove-Item -LiteralPath $ambiguousRoot -Recurse -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $gateStateRoot -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failures.Count -gt 0) {

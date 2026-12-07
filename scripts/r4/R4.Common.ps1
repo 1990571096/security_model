@@ -163,10 +163,43 @@ function Get-R4AddressFamily([string]$Address) {
 function ConvertTo-R4IpAddress([string]$Address) {
     $a = ([string]$Address).Trim().Trim('[', ']')
     if ([string]::IsNullOrWhiteSpace($a)) { return $null }
+    if (-not $a.Contains(':')) {
+        $parts = @($a.Split('.'))
+        if ($parts.Count -ne 4) { return $null }
+        foreach ($octet in $parts) {
+            if ($octet -notmatch '^[0-9]{1,3}$') { return $null }
+            if ($octet.Length -gt 1 -and $octet.StartsWith('0')) { return $null }
+            if ([int]$octet -gt 255) { return $null }
+        }
+        return [System.Net.IPAddress]::Parse($a)
+    }
+    if ($a.Contains('%')) { return $null }
     $ip = $null
     if (-not [System.Net.IPAddress]::TryParse($a, [ref]$ip)) { return $null }
-    if ($ip.IsIPv4MappedToIPv6) { $ip = $ip.MapToIPv4() }
+    if ($ip.IsIPv4MappedToIPv6) { return $null }
     return $ip
+}
+
+function Resolve-R4CanonicalIpText([string]$Address) {
+    $a = ([string]$Address).Trim().Trim('[', ']')
+    if ([string]::IsNullOrWhiteSpace($a)) {
+        throw 'Broker 地址不能为空；M1 需要明确的 IPv4/IPv6 地址'
+    }
+    if (-not $a.Contains(':') -and $a.Contains('.')) {
+        $parts = @($a.Split('.'))
+        if ($parts.Count -eq 4) {
+            foreach ($octet in $parts) {
+                if ($octet.Length -gt 1 -and $octet.StartsWith('0')) {
+                    throw "拒绝有歧义的 IP 文本：$Address；请使用规范 IPv4/IPv6 地址，确保门禁、state 与 Worker 使用同一地址"
+                }
+            }
+        }
+    }
+    $ip = ConvertTo-R4IpAddress $a
+    if ($null -eq $ip) {
+        throw "M1 只接受规范的 IPv4/IPv6 地址：$Address；拒绝主机名、缩写、IPv4-mapped IPv6 或无法唯一判定的目标"
+    }
+    return $ip.IPAddressToString.ToLowerInvariant()
 }
 
 function Get-R4LocalUnicastAddresses {
@@ -225,11 +258,8 @@ function Assert-R4BrokerEndpointBinding([string]$RabbitCtl, [string]$NodeName,
     $listeners = @(Get-R4RabbitListeners $RabbitCtl $NodeName)
     $amqpListeners = @($listeners | Where-Object { ([string]$_.protocol).StartsWith('amqp', [System.StringComparison]::OrdinalIgnoreCase) })
     $samePort = @($amqpListeners | Where-Object { [int]$_.port -eq $AmqpPort })
-    $targetHost = ([string]$AmqpHost).Trim().Trim('[', ']').ToLowerInvariant()
-    $targetIp = ConvertTo-R4IpAddress $targetHost
-    if ($null -eq $targetIp) {
-        throw "M1 只接受明确的 IPv4/IPv6 地址：-AmqpHost=$AmqpHost 不是可解析的 IP；拒绝用主机名或无法唯一判定的目标放行"
-    }
+    $targetCanonical = Resolve-R4CanonicalIpText $AmqpHost
+    $targetIp = ConvertTo-R4IpAddress $targetCanonical
     if ($targetIp.Equals([System.Net.IPAddress]::Any) -or $targetIp.Equals([System.Net.IPAddress]::IPv6Any)) {
         throw "M1 不接受通配地址作为 Worker 目标：-AmqpHost=$AmqpHost；请使用明确的本机监听地址"
     }
@@ -264,7 +294,7 @@ function Assert-R4BrokerEndpointBinding([string]$RabbitCtl, [string]$NodeName,
     }
     return [ordered]@{
         node = $NodeName
-        amqpHost = $AmqpHost
+        amqpHost = $targetCanonical
         amqpPort = $AmqpPort
         matchedListener = ("{0}:{1}" -f $matched.interface, $matched.port)
         matchKind = $matchKind

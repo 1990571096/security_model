@@ -33,6 +33,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'SecurityModelStack.Common.ps1')
+. (Join-Path $PSScriptRoot '..\r4\R4.Common.ps1')
 
 if ($SchemaName -notmatch '^security_model(_[a-z0-9_]+)?$') {
     throw "拒绝启动：schema 必须使用 security_model 前缀，当前=$SchemaName"
@@ -40,6 +41,7 @@ if ($SchemaName -notmatch '^security_model(_[a-z0-9_]+)?$') {
 if ($Mode -eq 'db' -and $Role -ne 'api') {
     throw 'db 模式只允许 Role=api；独立 Worker 只能用于 rabbit 模式'
 }
+$RabbitHost = Resolve-R4CanonicalIpText $RabbitHost
 if ([string]::IsNullOrWhiteSpace($DbPassword)) {
     throw '需要 MYSQL_IT_PASSWORD 或 -DbPassword（不要写入仓库）'
 }
