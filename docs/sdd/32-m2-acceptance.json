@@ -90,7 +90,10 @@
         "concurrentSameKeyCreate": 20,
         "status201": 20,
         "taskId": "2129840713078722562",
-        "instances": ["api-a", "api-b"],
+        "instances": [
+          "api-a",
+          "api-b"
+        ],
         "sameKeyDifferentBody": 409,
         "sameKeyDifferentUser": 201,
         "unauthenticated": 401,
@@ -207,7 +210,7 @@
         "pythonExecutions": 1,
         "outboxId": 26,
         "claimUntilSeconds": 65,
-        "apiAKilledAt": "2026-12-07T17:41:07.540+08:00",
+        "apiAKilledAt": "2026-12-07T17:41:07.54+08:00",
         "relayHolderBefore": "relay-b7b426f8-2563-42f5-8717-19233d01c928",
         "relayGenerationAfter": 26,
         "republishedAt": "2026-12-07T17:42:18.167+08:00",
@@ -301,10 +304,17 @@
     "initGuard": "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1 exit 0"
   },
   "ci": {
-    "runId": null,
-    "headSha": "PENDING_COMMIT",
-    "url": null,
-    "jobs": null
+    "runId": 47795846187,
+    "headSha": "a88428fcdded7ebdf93d8fdeab636372eebd06f5",
+    "sourceSha": "46ddcfa",
+    "url": "https://github.com/1990571096/security_model/actions/runs/47795846187",
+    "jobs": {
+      "python": "success",
+      "deployment-scripts": "success",
+      "backend": "success",
+      "init-scripts": "success",
+      "frontend": "success"
+    }
   },
   "migration": {
     "script": "sql/security_model_m2_multi_instance.sql",
@@ -343,4 +353,3 @@
     "high availability of MySQL, RabbitMQ or the load balancer"
   ]
 }
-

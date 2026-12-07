@@ -71,7 +71,7 @@
 | 初始化保护 | `Test-InitializeSecurityModelDatabaseGuard.ps1` 退出码 0：非空库被两个入口拒绝，哨兵不变，错误端口不落库 |
 | 导出租约 E2E | `tmp/m2-05-lease-recovery.json`，恢复 11.433 秒，旧执行无 `.zip` |
 | M2-06 | `tmp/m2-06-reads-current.json`，40/40，A/B 各 20，1 个哈希 |
-| CI | 待提交后回填 |
+| CI | run [47795846187](https://github.com/1990571096/security_model/actions/runs/47795846187)，head `a88428f`（源码 `46ddcfa`）；python、deployment-scripts、backend、init-scripts、frontend 五个 Job 全绿 |
 
 全量测试前必须停止本机 M2 栈，否则多个 Spring 测试上下文会与本机 API/Worker 共同耗尽 MySQL `max_connections=151`。测试侧 Hikari 已限制为每上下文 4 个连接。
 
@@ -107,4 +107,5 @@
 - 初始化保护：`scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1` 输出、`tmp/m2-init-port3307.log`
 - 复现脚本：`scripts/dev/m2_01_acceptance.py`、`m2_02_quota.py`、`m2_m1_extra_probe.py`、`m2_03_response_loss.py`、`m2_06_reads.py`、`Test-M2StartFailureRollback.ps1`
 - 部署：`scripts/dev/Start-SecurityModelMultiInstance.ps1`、`Stop-SecurityModelMultiInstance.ps1`、`m2_lb.py`
+
 
