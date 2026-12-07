@@ -41,7 +41,12 @@ if ($SchemaName -notmatch '^security_model(_[a-z0-9_]+)?$') {
 if ($Mode -eq 'db' -and $Role -ne 'api') {
     throw 'db 模式只允许 Role=api；独立 Worker 只能用于 rabbit 模式'
 }
+# Reject ambiguous textual IPs before any API/Worker process starts, and use the
+# same canonical string for the Java environment, ACK preflight and deployment state.
 $RabbitHost = Resolve-R4CanonicalIpText $RabbitHost
+if ($RabbitHost -eq '0.0.0.0' -or $RabbitHost -eq '::') {
+    throw "拒绝通配地址作为 Rabbit 目标：$RabbitHost；请使用明确的本机监听地址"
+}
 if ([string]::IsNullOrWhiteSpace($DbPassword)) {
     throw '需要 MYSQL_IT_PASSWORD 或 -DbPassword（不要写入仓库）'
 }
