@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "phase": "M1-rework-5",
-  "generatedAt": "2026-12-07T11:17:47.8566866+08:00",
+  "phase": "M1-rework-6",
+  "generatedAt": "2026-12-07T12:05:35.4489114+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineSha": "a52fba09ada0fc644f4e897197f380071f790b06",
-  "gitSha": "08f30b74538afa33b665be9a95a5aa760cf1870f",
+  "gitSha": "2a641a575175757c47b369206b88f5deaaf77264",
   "stageOutcome": "pending-review",
   "checks": [
     {
@@ -508,6 +508,55 @@
         "tmp/r4-m1-evidence/M1-07-fix/late-after-attempt2.json",
         "tmp/r4-m1-evidence/M1-07-fix/final.json"
       ]
+    },
+    {
+      "checkId": "P1-CANONICAL-IP",
+      "gitSha": "2a641a575175757c47b369206b88f5deaaf77264",
+      "round": "current",
+      "outcome": "passed",
+      "observed": {
+        "ambiguousInput": "0177.0.0.1",
+        "ambiguousExitCode": 1,
+        "ambiguousStateWritten": false,
+        "ambiguousPortsListening": false,
+        "ambiguousMessage": "拒绝有歧义的 IP 文本：0177.0.0.1；请使用规范 IPv4/IPv6 地址，确保门禁、state 与 Worker 使用同一地址",
+        "shortFormRejected": true,
+        "ipv4MappedRejected": true,
+        "canonicalInput": "127.0.0.1",
+        "canonicalResult": "127.0.0.1",
+        "standardStart": {
+          "apiPid": 35320,
+          "workerPid": 2612,
+          "apiPort": 30868,
+          "workerPort": 30869,
+          "rabbitHost": "127.0.0.1",
+          "ackHost": "127.0.0.1",
+          "ackBudgetChecked": true,
+          "workerStarted": true
+        },
+        "standardDrain": {
+          "exitCode": 0,
+          "pass": true,
+          "brokerChecked": true,
+          "amqpHost": "127.0.0.1",
+          "retryQueueCount": 3,
+          "matchKind": "listener-interface"
+        },
+        "gateDirectAmbiguousRejected": true,
+        "gateRegressionLog": "tmp/r4-m1-script-gates-binding6.log"
+      },
+      "evidence": [
+        "scripts/r4/R4.Common.ps1",
+        "scripts/dev/Start-SecurityModelStack.ps1",
+        "scripts/dev/Test-SecurityModelStackScripts.ps1",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p2/gate-summary.json",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p2/ambiguous-start.json",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p2/ambiguous-start.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p2/standard-start.out.log",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p2/standard-start/state-stopped-20261207-114319391.json",
+        "tmp/r4-m1-evidence/M1-gates-binding-20261207-p2/standard-drain.json",
+        "tmp/r4-m1-script-gates-binding6.log"
+      ]
     }
   ],
   "testGate": {
@@ -521,12 +570,25 @@
     "errors": 0,
     "skipped": 0,
     "duration": "3:02",
-    "note": "Rerun on exact-IP source 08f30b7; 400 unit + 142 integration tests passed with zero failures, errors, or skips."
+    "note": "Latest full success is on 08f30b7. On eacdf42 the same local command hit MySQL Too many connections in two VabSeedMySqlIT cases (140/142 passed). 2a641a5 adds only a PowerShell gate assertion and its CI backend succeeded; Java business code unchanged.",
+    "currentAttempt": {
+      "sourceSha": "eacdf42ebdec8980ad389748f5135530572cc141",
+      "log": "tmp/r4-m1-rerepair6-verify.log",
+      "build": "FAILURE_ENV",
+      "unitTests": 400,
+      "integrationTestsPassed": 140,
+      "integrationTestsFailed": 2,
+      "failure": "Too many connections in VabSeedMySqlIT",
+      "note": "Java code unchanged; 2a641a5 adds gate test only; CI backend succeeded",
+      "gateRegressionLog": "tmp/r4-m1-script-gates-binding6.log",
+      "gateRegressionExit": 0,
+      "finalSourceSha": "2a641a575175757c47b369206b88f5deaaf77264"
+    }
   },
   "ci": {
     "status": "completed",
-    "runId": "47740709176",
-    "headSha": "08f30b74538afa33b665be9a95a5aa760cf1870f",
+    "runId": "47746072038",
+    "headSha": "2a641a575175757c47b369206b88f5deaaf77264",
     "conclusion": "success",
     "jobs": {
       "backend": "success",
@@ -535,14 +597,14 @@
       "deployment-scripts": "success",
       "init-scripts": "success"
     },
-    "url": "https://github.com/1990571096/security_model/actions/runs/47740709176",
-    "note": "run head equals source commit 08f30b7; five jobs all success",
-    "sourceRunId": "47740709176",
-    "docsRunId": "47741452754",
-    "docsHeadSha": "ef6ca50179464f1ca97cd3bb85c30ed4107c9688",
-    "docsConclusion": "success",
-    "docsUrl": "https://github.com/1990571096/security_model/actions/runs/47741452754",
-    "sourceHeadSha": "08f30b74538afa33b665be9a95a5aa760cf1870f"
+    "url": "https://github.com/1990571096/security_model/actions/runs/47746072038",
+    "note": "run head equals source commit 2a641a5; backend, python, frontend, deployment-scripts, init-scripts all success",
+    "sourceRunId": "47746072038",
+    "docsRunId": "pending",
+    "docsHeadSha": "pending",
+    "docsConclusion": "pending",
+    "docsUrl": "pending",
+    "sourceHeadSha": "2a641a575175757c47b369206b88f5deaaf77264"
   },
   "temporaryResources": {
     "appPortsStopped": [
@@ -562,7 +624,11 @@
       30856,
       30857,
       30858,
-      30859
+      30859,
+      30868,
+      30869,
+      30971,
+      30972
     ],
     "servicesRunning": [
       3306,
