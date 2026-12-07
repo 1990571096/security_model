@@ -183,6 +183,19 @@
       "stopExitCode": 0
     }
   },
+  "ci": {
+    "runId": 47781928891,
+    "headSha": "18b811fda42c5f6bf89ae0bd0127070f5b804c4b",
+    "sourceSha": "4cb9c74",
+    "url": "https://github.com/1990571096/security_model/actions/runs/47781928891",
+    "jobs": {
+      "python": "success",
+      "deployment-scripts": "success",
+      "backend": "success",
+      "init-scripts": "success",
+      "frontend": "success"
+    }
+  },
   "migration": {
     "script": "sql/security_model_m2_multi_instance.sql",
     "appliedBy": [

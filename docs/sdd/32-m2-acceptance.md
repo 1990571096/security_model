@@ -68,6 +68,7 @@
 | 全量命令 | `mvn -B -f migration-backend/pom.xml verify -Pmysql-it`，真实 MySQL、RabbitMQ、Redis，退出码 0 |
 | 部署脚本回归 | `Test-SecurityModelStackScripts.ps1` 通过，退出码 0；新增 M2 端口冲突与已有 state 拒绝用例 |
 | 最终栈冒烟 | 用最终脚本重新拉起 A/B/Worker/LB，两个后端均 `up`；M2-06 复跑 40/40 通过；默认停止逐实例输出 `task drain confirmed running=0`，退出码 0 |
+| CI | run [47781928891](https://github.com/1990571096/security_model/actions/runs/47781928891)，head `18b811f`（包含源码 `4cb9c74`）；python、deployment-scripts、backend、init-scripts、frontend 五个 Job 全绿 |
 | 全量日志 | `tmp/m2-full-verify3.log` |
 | 新增集成用例 | `RelayLeadershipIT`（1/1）、`DispatchOutboxConvergenceIT.lateConfirmationCannotOverwriteTheNextClaim`（含在 6/6 内） |
 
