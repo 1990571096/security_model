@@ -11,7 +11,7 @@
 | 项目 | 值 |
 | --- | --- |
 | 分支 | `feature/r3-dispatch-idempotency` |
-| M2 送审源码 | `M2_SHA_PLACEHOLDER` |
+| M2 送审源码 | `4cb9c74` |
 | M1 源码 | `2e4b7dac4237b11f3e093244a47d12c0d251d270` |
 | 负载均衡 | `127.0.0.1:31080`，轮询 A/B，主动健康检查 |
 | API A | `127.0.0.1:31081`，`instanceId=api-a` |
