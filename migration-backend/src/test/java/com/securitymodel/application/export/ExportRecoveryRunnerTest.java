@@ -63,6 +63,31 @@ class ExportRecoveryRunnerTest {
         verify(audit, never()).recordExport(anyLong(), anyString(), anyString(), anyString(), any(), anyString());
     }
 
+    @Test
+    void futureLeaseOnOwnPendingRowIsLeftForTheAsyncExecutor() {
+        CleanSubsetExportTask pending = export(5L, "pending");
+        pending.setOwnerInstanceId("instance-local");
+        pending.setLeaseUntil(java.time.LocalDateTime.now().plusSeconds(60));
+        when(mapper.findOpen()).thenReturn(List.of(pending));
+
+        runner.scheduledRecovery();
+
+        verify(mapper, never()).failBeforeExecution(anyLong(), anyString(), anyString(), any());
+        verify(mapper, never()).failBeforeExecutionOwned(anyLong(), anyString(), anyString(),
+                anyString(), any(), any());
+    }
+
+    @Test
+    void scheduledSweepRecoversWhenThePeerWasAlreadyRunning() {
+        CleanSubsetExportTask running = export(4L, "running");
+        when(mapper.findOpen()).thenReturn(List.of(running));
+        when(mapper.failOrphaned(eq(4L), eq("EXPORT_INTERRUPTED"), anyString(), any())).thenReturn(1);
+
+        runner.scheduledRecovery();
+
+        verify(mapper).failOrphaned(eq(4L), eq("EXPORT_INTERRUPTED"), anyString(), any());
+    }
+
     private CleanSubsetExportTask export(long id, String status) {
         CleanSubsetExportTask task = new CleanSubsetExportTask();
         task.setExportId(id);

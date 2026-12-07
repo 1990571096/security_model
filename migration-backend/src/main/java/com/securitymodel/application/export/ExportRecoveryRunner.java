@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -15,12 +16,13 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Converges exports that were pending or running when the JVM stopped.
+ * Converges exports that were pending or running when their owner stopped.
  *
  * <p>It never re-dispatches automatically: a ZIP may have been half-written, so the only
  * honest outcome is an explicit failure the owner can retry through the existing
  * failure-detail endpoint. {@code pending} rows were also lost because the in-memory
- * dispatch that should have claimed them is gone.</p>
+ * dispatch that should have claimed them is gone. The sweep runs at startup and then
+ * periodically so a healthy peer can recover a row after the dead owner's lease expires.</p>
  */
 @Component
 public class ExportRecoveryRunner {
@@ -42,6 +44,20 @@ public class ExportRecoveryRunner {
 
     @EventListener(ApplicationReadyEvent.class)
     public void recoverOrphanedExports() {
+        sweepOrphanedExports();
+    }
+
+    /**
+     * A peer may die while this API is already healthy. Startup-only recovery would leave
+     * that row running forever, so the same guarded sweep also runs on a fixed delay.
+     */
+    @Scheduled(initialDelayString = "${security-model.export.recovery-interval-ms:30000}",
+            fixedDelayString = "${security-model.export.recovery-interval-ms:30000}")
+    public void scheduledRecovery() {
+        sweepOrphanedExports();
+    }
+
+    void sweepOrphanedExports() {
         if (!runtimePolicy.apiRole()) {
             return;
         }
@@ -50,12 +66,10 @@ public class ExportRecoveryRunner {
         int recovered = 0;
         for (CleanSubsetExportTask export : open) {
             LocalDateTime now = LocalDateTime.now();
-            // Another API instance is actively generating this export. Its lease is the
-            // proof of ownership; a B startup must leave A's work untouched.
-            if (export.getOwnerInstanceId() != null
-                    && !instanceId.equals(export.getOwnerInstanceId())
-                    && export.getLeaseUntil() != null
-                    && export.getLeaseUntil().isAfter(now)) {
+            // A future lease is the proof that some instance is still working on this
+            // export, including this API's own pending row before the async claim lands.
+            // Only an empty or expired lease may be converged.
+            if (export.getLeaseUntil() != null && export.getLeaseUntil().isAfter(now)) {
                 continue;
             }
             boolean running = "running".equals(export.getStatus());

@@ -59,18 +59,26 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         try {
             Path workingDirectory = Path.of(workspace).toAbsolutePath().normalize();
             if (!processRegistry.matchesWorkspace(workingDirectory)) {
+                log.warn("LDD 执行器校验失败: workspace 不匹配 configured={}", workingDirectory);
                 return false;
             }
             Path script = workingDirectory.resolve(pythonScript);
             if (!Files.isRegularFile(script) || !Files.isReadable(script)) {
+                log.warn("LDD 执行器校验失败: script 不可读 path={}", script);
                 return false;
             }
             // A bare interpreter name is resolved by the operating system on launch.
             Path executable = Path.of(pythonExecutable);
-            return (executable.getParent() == null && !executable.isAbsolute())
-                    || Files.isExecutable(workingDirectory.resolve(executable))
+            boolean bare = executable.getParent() == null && !executable.isAbsolute();
+            boolean resolvedExecutable = Files.isExecutable(workingDirectory.resolve(executable))
                     && Files.isRegularFile(workingDirectory.resolve(executable));
+            if (!bare && !resolvedExecutable) {
+                log.warn("LDD 执行器校验失败: executable 无效 path={}", workingDirectory.resolve(executable));
+                return false;
+            }
+            return true;
         } catch (java.nio.file.InvalidPathException exception) {
+            log.warn("LDD 执行器校验失败: 路径无效", exception);
             return false;
         }
     }
@@ -98,6 +106,8 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         this.pythonExecutable = pythonExecutable;
         this.pythonScript = pythonScript;
         this.timeoutSeconds = timeoutSeconds;
+        log.info("LDD 执行器配置: executable={}, script={}, workspace={}",
+                pythonExecutable, pythonScript, fingerprintService.getWorkspace());
     }
 
     @Override

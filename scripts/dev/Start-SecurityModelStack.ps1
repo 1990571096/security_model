@@ -20,6 +20,7 @@ param(
     [int]$QuotaMaxRunningTasks = 4,
     [int]$QuotaMaxRunningTasksPerUser = 2,
     [string]$PythonExecutable = 'python',
+    [string]$PythonScript = $env:SECURITY_MODEL_EXECUTOR_PYTHON_SCRIPT,
     [long]$CleanupBudgetSeconds = 30,
     [long]$PersistBudgetSeconds = 30,
     [long]$AckBudgetSeconds = 30,
@@ -136,6 +137,9 @@ $env:SECURITY_MODEL_EXECUTOR_QUOTA_MAX_TASK_TIMEOUT_SECONDS = "$ExecutionTimeout
 $env:SECURITY_MODEL_EXECUTOR_QUOTA_MAX_RUNNING_TASKS = "$QuotaMaxRunningTasks"
 $env:SECURITY_MODEL_EXECUTOR_QUOTA_MAX_RUNNING_TASKS_PER_USER = "$QuotaMaxRunningTasksPerUser"
 $env:SECURITY_MODEL_EXECUTOR_PYTHON_EXECUTABLE = $PythonExecutable
+if (![string]::IsNullOrWhiteSpace($PythonScript)) {
+    $env:SECURITY_MODEL_EXECUTOR_PYTHON_SCRIPT = $PythonScript
+}
 # rabbit 模式下让 /actuator/health 真正包含 broker 连接；db 模式不引入 Rabbit 健康项。
 $env:MANAGEMENT_HEALTH_RABBIT_ENABLED = $(if ($Mode -eq 'rabbit') { 'true' } else { 'false' })
 
@@ -152,6 +156,11 @@ $commonArgs = @(
     "--spring.rabbitmq.port=$RabbitPort",
     "--spring.rabbitmq.virtual-host=$RabbitVhost"
 )
+# Pin the executor script on the command line as well: an inherited process
+# environment is not a durable contract across launchers.
+if (![string]::IsNullOrWhiteSpace($PythonScript)) {
+    $commonArgs += "--security-model.executor.python.script=$PythonScript"
+}
 
 function Assert-PortFree([int]$port, [string]$name) {
     $listeners = @(Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue)
@@ -225,6 +234,11 @@ function Start-StackProcess([string]$name, [string]$role, [int]$port) {
     $err = Join-Path $StateRoot "$name.err.log"
     $env:SECURITY_MODEL_DISPATCH_ROLE = $role
     $args = $commonArgs + @("--server.port=$port", "--security-model.dispatch.role=$role")
+    if (![string]::IsNullOrWhiteSpace($PythonScript)) {
+        # JVM system property is resolved before Spring's environment post-processing,
+        # so it remains authoritative even when a launcher drops the child environment.
+        $args = @("-Dsecurity-model.executor.python.script=$PythonScript") + $args
+    }
     if ($EnableDeepSeek -and $role -eq 'api') {
         $args += @('--spring.profiles.include=deepseek', '--security-model.assistant.model.enabled=true',
             '--security-model.assistant.model.provider=deepseek')

@@ -20,7 +20,7 @@ if (!(Test-Path -LiteralPath $scriptPath)) {
 }
 
 $suffix = [Guid]::NewGuid().ToString('N').Substring(0, 12)
-$schema = "security_model_guardtest_$suffix"
+$schema = "security_model_r4_guardtest_$suffix"
 $copyPath = Join-Path $PSScriptRoot "tmp-guard-$suffix.ps1"
 
 function Invoke-Mysql([string]$sql) {
@@ -88,7 +88,41 @@ try {
     if ($markerCount -ne '0') {
         throw "保护测试失败：拒绝路径写入了 sys_dev_init_marker，count=$markerCount"
     }
-    Write-Host "guard test passed: schema=$schema refused; tables=$beforeTables unchanged; sentinels intact"
+
+    # R4.PrepareDatabase 必须复用同一保护，且必须把 host/port/user 传给初始化器。
+    $r4Script = Join-Path $PSScriptRoot '..\r4\R4.PrepareDatabase.ps1'
+    $r4Output = & pwsh -NoProfile -File $r4Script -SchemaName $schema -RootPassword $RootPassword `
+        -DbHost $DbHost -DbPort $Port -DbUser root 2>&1
+    $r4Exit = $LASTEXITCODE
+    $r4Text = ($r4Output | Out-String)
+    if ($r4Exit -eq 0) {
+        throw "R4 保护测试失败：非空库($schema)未被拒绝。输出:`n$r4Text"
+    }
+    if ((($r4Text -replace '\s', '') -replace '\|', '') -notmatch '没有可信初始化标记') {
+        throw "R4 保护测试失败：拒绝原因不是缺少可信标记。输出:`n$r4Text"
+    }
+    $r4Sentinel = Invoke-MysqlQuery "SELECT CONCAT(sentinel_id, ':', payload) FROM ``$schema``.``sys_sentinel``"
+    if ($r4Sentinel -ne $beforeSentinel) {
+        throw "R4 保护测试失败：哨兵数据变化 '$beforeSentinel' -> '$r4Sentinel'"
+    }
+
+    # 错端口必须真的连向错端口；若 R4 丢掉 -DbPort 就会误连 3306 并走到清库路径。
+    $wrongPort = if ($Port -eq 33999) { 33998 } else { 33999 }
+    $wrongOutput = & pwsh -NoProfile -File $r4Script -SchemaName $schema -RootPassword $RootPassword `
+        -DbHost $DbHost -DbPort $wrongPort -DbUser root 2>&1
+    $wrongExit = $LASTEXITCODE
+    $wrongText = ($wrongOutput | Out-String)
+    if ($wrongExit -eq 0) {
+        throw "R4 目标绑定测试失败：错误端口 $wrongPort 仍执行成功。输出:`n$wrongText"
+    }
+    if ($wrongText -match '没有可信初始化标记') {
+        throw "R4 目标绑定测试失败：错误端口实际落到了 3306 的哨兵库。输出:`n$wrongText"
+    }
+    $wrongSentinel = Invoke-MysqlQuery "SELECT CONCAT(sentinel_id, ':', payload) FROM ``$schema``.``sys_sentinel``"
+    if ($wrongSentinel -ne $beforeSentinel) {
+        throw "R4 目标绑定测试失败：错误端口路径改动了哨兵数据 '$beforeSentinel' -> '$wrongSentinel'"
+    }
+    Write-Host "guard test passed: schema=$schema refused by both entrypoints; tables=$beforeTables unchanged; sentinels intact; wrong port $wrongPort rejected"
 } finally {
     if (Test-Path -LiteralPath $copyPath) {
         Remove-Item -LiteralPath $copyPath -Force

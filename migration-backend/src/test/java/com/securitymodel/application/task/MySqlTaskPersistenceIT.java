@@ -1184,6 +1184,35 @@ class MySqlTaskPersistenceIT {
     }
 
     @Test
+    void staleExportTokenCannotRenewOrPublishOverTheCurrentOwner() {
+        jdbc.update("""
+                INSERT INTO sys_pre_defense_export
+                  (task_id, isolation_ratio, status, progress, owner_instance_id, claim_token, lease_until)
+                VALUES (92, 15, 'running', 20, 'api-b', 'token-new',
+                        DATE_ADD(NOW(3), INTERVAL 5 MINUTE))
+                """);
+        Long exportId = jdbc.queryForObject(
+                "SELECT export_id FROM sys_pre_defense_export WHERE task_id=92", Long.class);
+        LocalDateTime now = LocalDateTime.now();
+        assertEquals(0, exportMapper.renewLease(exportId, "token-old", now.plusMinutes(5)),
+                "an old execution must not renew the new claim");
+        assertEquals(0, exportMapper.markSuccess(exportId, "token-old", "/artifacts/old.zip",
+                null, "a".repeat(64), now), "an old execution must not publish its ZIP");
+        assertNull(jdbc.queryForObject(
+                "SELECT file_path FROM sys_pre_defense_export WHERE task_id=92", String.class));
+
+        assertEquals(1, exportMapper.renewLease(exportId, "token-new", now.plusMinutes(5)));
+        assertEquals(1, exportMapper.markSuccess(exportId, "token-new", "/artifacts/new.zip",
+                null, "b".repeat(64), now));
+        assertEquals(0, exportMapper.markSuccess(exportId, "token-old", "/artifacts/old.zip",
+                null, "a".repeat(64), now));
+        assertEquals("/artifacts/new.zip", jdbc.queryForObject(
+                "SELECT file_path FROM sys_pre_defense_export WHERE task_id=92", String.class));
+        assertEquals("b".repeat(64), jdbc.queryForObject(
+                "SELECT zip_sha256 FROM sys_pre_defense_export WHERE task_id=92", String.class));
+    }
+
+    @Test
     void outboxClaimAndConditionalPublishAreDurable() {
         TaskOutboxService service = new TaskOutboxService(outboxMapper, outboxObjectMapper());
         LocalDateTime now = LocalDateTime.now();

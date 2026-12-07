@@ -4,6 +4,7 @@ param(
     [string]$VabDatasetRoot = $env:SECURITY_MODEL_VAB_DATASET_ROOT,
     [string]$DbHost = '127.0.0.1',
     [int]$Port = 3306,
+    [string]$DbUser = 'root',
     [string]$MysqlExe = $(if ($IsWindows -or $env:OS -eq 'Windows_NT') {
         'C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe'
     } else {
@@ -14,6 +15,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ([string]::IsNullOrWhiteSpace($RootPassword)) {
     throw '需要 MYSQL_IT_PASSWORD 或 -RootPassword（不要写入仓库）'
+}
+if ([string]::IsNullOrWhiteSpace($DbUser)) {
+    throw '需要 -DbUser（与目标 MySQL 实例一致）'
 }
 # 只允许 canonical 库和带明确前缀的隔离/部署库；绝不触碰 eladmin 或其他业务库。
 if ($SchemaName -notmatch '^security_model(_[a-z0-9_]+)?$') {
@@ -26,7 +30,7 @@ $mysqlDir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'security-model-sql')
 New-Item -ItemType Directory -Force -Path $mysqlDir | Out-Null
 
 function Invoke-Sql([string]$sql, [string]$database = '') {
-    $args = @('-h', $DbHost, '-P', "$Port", '-uroot', "-p$RootPassword",
+    $args = @('-h', $DbHost, '-P', "$Port", "-u$DbUser", "-p$RootPassword",
         '--default-character-set=utf8mb4', '-N', '-B', '-e', $sql)
     if ($database) { $args += $database }
     & $mysql @args
@@ -43,7 +47,7 @@ function Invoke-SqlFile([string]$relativePath, [string]$preamble = '') {
     if ($preamble) { $content = $preamble + "`n" + $content }
     [IO.File]::WriteAllText($asciiPath, $content, (New-Object Text.UTF8Encoding($false)))
     $source = $asciiPath.Replace('\', '/')
-    $args = @('-h', $DbHost, '-P', "$Port", '-uroot', "-p$RootPassword",
+    $args = @('-h', $DbHost, '-P', "$Port", "-u$DbUser", "-p$RootPassword",
         '--default-character-set=utf8mb4', '-D', $SchemaName, '-e', "SOURCE $source")
     & $mysql @args
     if ($LASTEXITCODE -ne 0) { throw "mysql SOURCE 失败: $relativePath" }

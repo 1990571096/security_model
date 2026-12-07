@@ -90,6 +90,17 @@ public interface CleanSubsetExportTaskMapper extends BaseMapper<CleanSubsetExpor
 
     @Update("""
             UPDATE sys_pre_defense_export
+            SET lease_until = GREATEST(COALESCE(lease_until, #{leaseUntil}), #{leaseUntil}),
+                update_time = NOW()
+            WHERE export_id = #{exportId} AND status = 'running'
+              AND claim_token = #{claimToken}
+            """)
+    int renewLease(@Param("exportId") Long exportId,
+                   @Param("claimToken") String claimToken,
+                   @Param("leaseUntil") LocalDateTime leaseUntil);
+
+    @Update("""
+            UPDATE sys_pre_defense_export
             SET status = 'success', progress = 100, file_path = #{filePath},
                 metadata_path = #{metadataPath}, zip_sha256 = #{zipSha256},
                 end_time = #{endTime}, lease_until = NULL, update_time = NOW()
