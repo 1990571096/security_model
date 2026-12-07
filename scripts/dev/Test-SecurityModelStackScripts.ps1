@@ -68,9 +68,46 @@ Assert-True ($output -match '不是 java 进程') "缺少身份拒绝原因: $ou
 Assert-True ([bool](Get-Process -Id $PID -ErrorAction SilentlyContinue)) "身份校验失败后当前测试进程被误杀"
 Remove-Item -LiteralPath $stateRoot -Recurse -Force -ErrorAction SilentlyContinue
 
+# 4) Rabbit state 不能跳过 Broker 检查；显式只传 5s 不能缩小标准重试队列范围。
+$gateStateRoot = Join-Path ([IO.Path]::GetTempPath()) "security-model-gate-test-$PID"
+New-Item -ItemType Directory -Force -Path $gateStateRoot | Out-Null
+$gateStatePath = Join-Path $gateStateRoot 'state.json'
+[ordered]@{
+    mode = 'rabbit'
+    role = 'all'
+    schema = 'security_model_r4_deploy_ci'
+    rabbitHost = '127.0.0.1'
+    rabbitPort = 5673
+    rabbitNode = 'r4test@localhost'
+    dispatchQueue = 'security-model.dispatch.worker'
+    retryQueuePrefix = 'security-model.dispatch.retry.'
+} | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $gateStatePath -Encoding utf8
+$skipOut = & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\r4\R4.DrainCheck.ps1') `
+    -SchemaName security_model_r4_deploy_ci -StatePath $gateStatePath `
+    -RootPassword dummy -SkipBroker -AsJson 2>&1 | Out-String
+Assert-True ($LASTEXITCODE -ne 0) 'Rabbit state 使用 -SkipBroker 仍被放行'
+Assert-True ($skipOut -match '拒绝 -SkipBroker') "缺少 Rabbit -SkipBroker 拒绝原因: $skipOut"
+$shrinkOut = & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\r4\R4.DrainCheck.ps1') `
+    -SchemaName security_model_r4_deploy_ci -StatePath $gateStatePath `
+    -RootPassword dummy -RetryQueueSuffixes 5s -AsJson 2>&1 | Out-String
+Assert-True ($LASTEXITCODE -ne 0) '显式只传 5s 仍缩小标准重试队列检查'
+Assert-True ($shrinkOut -match '不能缩小检查范围') "缺少重试队列收缩拒绝原因: $shrinkOut"
+
+# 5) 远端节点必须先被拒绝，不能拿它的回环监听冒充本机 Broker。
+. (Join-Path $PSScriptRoot '..\r4\R4.Common.ps1')
+$remoteRejected = $false
+try {
+    Assert-R4BrokerEndpointBinding -RabbitCtl (Join-Path $gateStateRoot 'missing-rabbitmqctl.bat') `
+        -NodeName 'rabbit@remote.invalid' -AmqpHost '127.0.0.1' -AmqpPort 5672 | Out-Null
+} catch {
+    $remoteRejected = $_.Exception.Message -match '不属于本机'
+}
+Assert-True $remoteRejected '远端 Broker 节点未被拒绝'
+Remove-Item -LiteralPath $gateStateRoot -Recurse -Force -ErrorAction SilentlyContinue
+
 if ($failures.Count -gt 0) {
     foreach ($failure in $failures) { Write-Host "FAIL $failure" }
     exit 1
 }
-Write-Host 'deployment script targeted checks OK: quoting, defaults, identity refusal, state retention'
+Write-Host 'deployment script targeted checks OK: quoting, defaults, identity refusal, state retention, gate fail-closed'
 exit 0

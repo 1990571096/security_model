@@ -96,7 +96,24 @@ if (-not [string]::IsNullOrWhiteSpace($StatePath)) {
 
 if ([string]::IsNullOrWhiteSpace($Queue)) { throw '需要 -Queue' }
 if ([string]::IsNullOrWhiteSpace($RetryQueuePrefix)) { throw '需要 -RetryQueuePrefix' }
-if ($null -eq $RetryQueueSuffixes -or $RetryQueueSuffixes.Count -eq 0) { throw '需要至少一个 -RetryQueueSuffixes' }
+$requiredRetrySuffixes = @('5s', '30s', '120s')
+$providedRetrySuffixes = @($RetryQueueSuffixes | ForEach-Object { [string]$_ })
+if (($providedRetrySuffixes | Sort-Object) -join ',' -ne (($requiredRetrySuffixes | Sort-Object) -join ',')) {
+    throw "标准 Rabbit 切换必须完整检查 $($requiredRetrySuffixes -join '/')；-RetryQueueSuffixes 不能缩小检查范围"
+}
+$RetryQueueSuffixes = $requiredRetrySuffixes
+
+if ($SkipBroker) {
+    if ($StatePath) {
+        if ([string]$state.mode -ne 'db') {
+            throw "拒绝 -SkipBroker：状态文件 mode=$($state.mode)，只有 DB 部署（mode=db）可以做独立 DB 排空检查；Rabbit 切换必须检查工作队列和重试队列"
+        }
+    } elseif ($bound.ContainsKey('Vhost') -or $bound.ContainsKey('NodeName') -or
+        $bound.ContainsKey('AmqpHost') -or $bound.ContainsKey('AmqpPort')) {
+        throw '拒绝 -SkipBroker：显式传入 Rabbit 目标时不能跳过 Broker 检查；独立 DB 检查请勿传 Rabbit 参数'
+    }
+}
+
 if ([string]::IsNullOrWhiteSpace($AmqpHost)) { $AmqpHost = '127.0.0.1' }
 if ($AmqpPort -eq 0) { $AmqpPort = 5672 }
 

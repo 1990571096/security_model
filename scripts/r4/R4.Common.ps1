@@ -148,6 +148,13 @@ function Test-R4NodeHostIsLocal([string]$NodeName) {
     return (@($nodeAddresses | Where-Object { $localAddresses -contains $_ }).Count -gt 0)
 }
 
+function Get-R4AddressFamily([string]$Address) {
+    $a = ([string]$Address).Trim().Trim('[', ']')
+    if ($a -match '^(\d{1,3})(\.\d{1,3}){3}$') { return 'ipv4' }
+    if ($a -match ':') { return 'ipv6' }
+    return ''
+}
+
 function Resolve-R4HostAddresses([string]$HostName) {
     $h = ([string]$HostName).Trim().Trim('[', ']')
     $addresses = @()
@@ -173,22 +180,29 @@ function Assert-R4BrokerEndpointBinding([string]$RabbitCtl, [string]$NodeName,
     [string]$AmqpHost, [int]$AmqpPort) {
     if ([string]::IsNullOrWhiteSpace($AmqpHost)) { throw '需要 -AmqpHost 校验 Broker 目标' }
     if ($AmqpPort -lt 1 -or $AmqpPort -gt 65535) { throw "非法 AMQP 端口: $AmqpPort" }
+    $nodeIsLocal = Test-R4NodeHostIsLocal $NodeName
+    if (-not $nodeIsLocal) {
+        throw "Broker 目标不属于本机：rabbitmqctl 节点 $NodeName 的宿主机无法判定为本机；M1 仅接受可验证的单机直连，拒绝远端回环或无法唯一确认的目标"
+    }
     $listeners = @(Get-R4RabbitListeners $RabbitCtl $NodeName)
     $amqpListeners = @($listeners | Where-Object { ([string]$_.protocol).StartsWith('amqp', [System.StringComparison]::OrdinalIgnoreCase) })
     $samePort = @($amqpListeners | Where-Object { [int]$_.port -eq $AmqpPort })
     $targetHost = ([string]$AmqpHost).Trim().Trim('[', ']').ToLowerInvariant()
+    $targetFamily = Get-R4AddressFamily $targetHost
     $targetAddresses = @(Resolve-R4HostAddresses $targetHost)
     $nodeAddresses = @()
     $matched = $null
     $matchKind = ''
     foreach ($listener in $samePort) {
         $iface = ([string]$listener.interface).Trim().Trim('[', ']').ToLowerInvariant()
+        $ifaceFamily = Get-R4AddressFamily $iface
         if ($iface -eq $targetHost) {
             $matched = $listener
             $matchKind = 'listener-interface'
             break
         }
         if ((Test-R4LoopbackHost $iface) -and (Test-R4LoopbackHost $targetHost)) {
+            if ($targetFamily -and $ifaceFamily -and $targetFamily -ne $ifaceFamily) { continue }
             $matched = $listener
             $matchKind = 'listener-loopback'
             break
