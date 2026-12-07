@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "phase": "M2",
-  "generatedAt": "2026-12-07T17:00:00+08:00",
+  "generatedAt": "2026-12-07T16:50:00+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
   "gitSha": "4cb9c74",
