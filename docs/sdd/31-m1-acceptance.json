@@ -600,11 +600,12 @@
     "url": "https://github.com/1990571096/security_model/actions/runs/47746072038",
     "note": "run head equals source commit 2a641a5; backend, python, frontend, deployment-scripts, init-scripts all success",
     "sourceRunId": "47746072038",
-    "docsRunId": "pending",
-    "docsHeadSha": "pending",
-    "docsConclusion": "pending",
-    "docsUrl": "pending",
-    "sourceHeadSha": "2a641a575175757c47b369206b88f5deaaf77264"
+    "docsRunId": "47746889539",
+    "docsHeadSha": "f151ac215dd006ce46aa7c78a5d474be466129de",
+    "docsConclusion": "success",
+    "docsUrl": "https://github.com/1990571096/security_model/actions/runs/47746889539",
+    "sourceHeadSha": "2a641a575175757c47b369206b88f5deaaf77264",
+    "docsNote": "docs run for acceptance commit f151ac2; five jobs success"
   },
   "temporaryResources": {
     "appPortsStopped": [

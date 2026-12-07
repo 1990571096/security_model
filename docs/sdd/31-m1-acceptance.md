@@ -171,6 +171,7 @@ mvn -B -f migration-backend/pom.xml verify -Pmysql-it
 - 本轮源码 run `47746072038`，head `2a641a575175757c47b369206b88f5deaaf77264`，结论 **success**；backend、python、frontend、deployment-scripts、init-scripts 五个 Job 全部 success，链接 `https://github.com/1990571096/security_model/actions/runs/47746072038`。
 - 上一源码 run `47744765914`，head `eacdf42ebdec8980ad389748f5135530572cc141`，结论 **success**；backend、python、frontend、deployment-scripts、init-scripts 五个 Job 全部 success。
 - 上一轮源码 run `47740709176`，head `08f30b74538afa33b665be9a95a5aa760cf1870f`，结论 **success**；上一轮文档 run `47741886609`（head `6315342`）为五个 Job success。
+- 本轮验收文档提交 `f151ac215dd006ce46aa7c78a5d474be466129de` 的 docs run `47746889539`，结论 **success**；五个 Job 全部 success，链接 `https://github.com/1990571096/security_model/actions/runs/47746889539`。该提交只改 MD/JSON，源码 run 仍是 `47746072038`。
 - 更早源码 run `47734153091`（head `0335996`）和文档 run `47735131710`（head `811ae2e`）、`47735978676`（head `a3792c9`）均为五个 Job success。
 
 ### 5.3 残余风险与未执行项
