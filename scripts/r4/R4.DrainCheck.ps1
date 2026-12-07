@@ -8,9 +8,12 @@ param(
     [string]$StatePath = '',
     [string]$Vhost = '',
     [string]$NodeName = '',
+    [string]$AmqpHost = '',
+    [int]$AmqpPort = 0,
     [string]$RabbitCtl = '',
     [string]$Queue = 'security-model.dispatch.worker',
     [string]$RetryQueuePrefix = 'security-model.dispatch.retry.',
+    [string[]]$RetryQueueSuffixes = @('5s', '30s', '120s'),
     [switch]$SkipBroker,
     [switch]$AllowDeploymentTargets,
     [switch]$AsJson
@@ -28,9 +31,13 @@ if ([string]::IsNullOrWhiteSpace($RootPassword)) { throw '需要 MYSQL_IT_PASSWO
 
 $bound = $PSBoundParameters
 $state = $null
+$stateTargetIncomplete = $false
 if (-not [string]::IsNullOrWhiteSpace($StatePath)) {
     if (!(Test-Path -LiteralPath $StatePath)) { throw "部署状态文件不存在: $StatePath" }
     $state = Get-Content -LiteralPath $StatePath -Raw | ConvertFrom-Json
+    if ([string]::IsNullOrWhiteSpace([string]$state.rabbitHost) -or -not $state.rabbitPort) {
+        $stateTargetIncomplete = $true
+    }
     if ([string]$state.schema -ne $SchemaName) {
         throw "状态文件 schema=$($state.schema) 与 -SchemaName=$SchemaName 不一致"
     }
@@ -61,11 +68,37 @@ if (-not [string]::IsNullOrWhiteSpace($StatePath)) {
     if (-not $bound.ContainsKey('RetryQueuePrefix') -and $state.retryQueuePrefix) {
         $RetryQueuePrefix = [string]$state.retryQueuePrefix
     }
-    if (-not $bound.ContainsKey('NodeName') -and $state.rabbitNode) { $NodeName = [string]$state.rabbitNode }
+
+    if ($bound.ContainsKey('AmqpHost') -and $state.rabbitHost -and ([string]$state.rabbitHost -ne $AmqpHost)) {
+        throw "状态文件 rabbitHost=$($state.rabbitHost) 与 -AmqpHost=$AmqpHost 不一致"
+    }
+    if ($bound.ContainsKey('AmqpPort') -and $state.rabbitPort -and ([int]$state.rabbitPort -ne $AmqpPort)) {
+        throw "状态文件 rabbitPort=$($state.rabbitPort) 与 -AmqpPort=$AmqpPort 不一致"
+    }
+    if (-not $bound.ContainsKey('AmqpHost') -and $state.rabbitHost) { $AmqpHost = [string]$state.rabbitHost }
+    if (-not $bound.ContainsKey('AmqpPort') -and $state.rabbitPort) { $AmqpPort = [int]$state.rabbitPort }
+
+    $stateNode = ''
+    if ($state.ackBudget -and -not [string]::IsNullOrWhiteSpace([string]$state.ackBudget.brokerNode)) {
+        $stateNode = [string]$state.ackBudget.brokerNode
+    }
+    if (-not [string]::IsNullOrWhiteSpace([string]$state.rabbitNode)) {
+        if ($stateNode -and ([string]$state.rabbitNode -ne $stateNode)) {
+            throw "状态文件 rabbitNode=$($state.rabbitNode) 与 ackBudget.brokerNode=$stateNode 不一致"
+        }
+        $stateNode = [string]$state.rabbitNode
+    }
+    if ($bound.ContainsKey('NodeName') -and $stateNode -and ([string]$NodeName -ne $stateNode)) {
+        throw "状态文件 brokerNode=$stateNode 与 -NodeName=$NodeName 不一致；禁止用其他 Broker 节点核对目标"
+    }
+    if (-not $bound.ContainsKey('NodeName') -and $stateNode) { $NodeName = $stateNode }
 }
 
 if ([string]::IsNullOrWhiteSpace($Queue)) { throw '需要 -Queue' }
 if ([string]::IsNullOrWhiteSpace($RetryQueuePrefix)) { throw '需要 -RetryQueuePrefix' }
+if ($null -eq $RetryQueueSuffixes -or $RetryQueueSuffixes.Count -eq 0) { throw '需要至少一个 -RetryQueueSuffixes' }
+if ([string]::IsNullOrWhiteSpace($AmqpHost)) { $AmqpHost = '127.0.0.1' }
+if ($AmqpPort -eq 0) { $AmqpPort = 5672 }
 
 if ([string]::IsNullOrWhiteSpace($Vhost) -and -not [string]::IsNullOrWhiteSpace($SecretsPath)) {
     $secrets = Get-R4Secret $SecretsPath
@@ -133,8 +166,16 @@ $queues = @()
 $brokerChecked = $false
 $queueTarget = $null
 if (-not $SkipBroker) {
+    if ($StatePath -and [string]::IsNullOrWhiteSpace($NodeName) -and -not $bound.ContainsKey('NodeName')) {
+        throw '部署状态文件缺少 brokerNode，无法证明 rabbitmqctl 查询的是实际 Worker 连接的节点；请在 state 记录 rabbitNode 或显式传 -NodeName'
+    }
+    if ($StatePath -and $stateTargetIncomplete -and
+        (-not $bound.ContainsKey('AmqpHost') -or -not $bound.ContainsKey('AmqpPort'))) {
+        throw "部署状态文件缺少 rabbitHost/rabbitPort，无法证明查询的是实际 Worker 连接的 Broker；请补充 state 或显式传 -AmqpHost/-AmqpPort"
+    }
     $RabbitCtl = Resolve-R4RabbitCtl $RabbitCtl
     $NodeName = Resolve-R4RabbitNode $RabbitCtl $NodeName
+    $brokerBinding = Assert-R4BrokerEndpointBinding $RabbitCtl $NodeName $AmqpHost $AmqpPort
     $allQueues = @(Get-R4QueueList $RabbitCtl $NodeName $Vhost)
     $workQueue = @($allQueues | Where-Object { [string]$_.name -eq $Queue })
     if ($workQueue.Count -eq 0) {
@@ -143,8 +184,14 @@ if (-not $SkipBroker) {
     $retryQueues = @($allQueues | Where-Object {
         ([string]$_.name).StartsWith($RetryQueuePrefix, [System.StringComparison]::Ordinal)
     })
+    $expectedRetryNames = @($RetryQueueSuffixes | ForEach-Object { "$RetryQueuePrefix$_" })
+    $retryNames = @($retryQueues | ForEach-Object { [string]$_.name })
+    $missingRetryNames = @($expectedRetryNames | Where-Object { $retryNames -notcontains $_ })
     if ($retryQueues.Count -eq 0) {
         throw "Broker 可访问，但 vhost=$Vhost 没有匹配 $RetryQueuePrefix 的重试队列；拒绝放行"
+    }
+    if ($missingRetryNames.Count -gt 0) {
+        throw "Broker 可访问，但 vhost=$Vhost 缺少预期重试队列 [$($missingRetryNames -join ', ')]；标准拓扑必须完整声明 $($expectedRetryNames -join ', ')；拒绝放行"
     }
     $selected = @($workQueue) + @($retryQueues)
     foreach ($row in $selected) {
@@ -165,8 +212,13 @@ if (-not $SkipBroker) {
     $queueTarget = [ordered]@{
         vhost = $Vhost
         node = $NodeName
+        amqpHost = $AmqpHost
+        amqpPort = $AmqpPort
+        brokerBinding = $brokerBinding
         workQueue = $Queue
         retryQueuePrefix = $RetryQueuePrefix
+        expectedRetryQueues = @($expectedRetryNames)
+        foundRetryQueues = @($retryNames)
         workQueueFound = $true
         retryQueueCount = $retryQueues.Count
     }
@@ -180,6 +232,8 @@ $result = [ordered]@{
     dbUser = $DbUser
     vhost = $(if ($Vhost) { $Vhost } else { $null })
     node = $(if ($NodeName) { $NodeName } else { 'default' })
+    amqpHost = $AmqpHost
+    amqpPort = $AmqpPort
     statePath = $(if ($StatePath) { $StatePath } else { $null })
     brokerChecked = $brokerChecked
     queueTarget = $queueTarget
@@ -205,6 +259,7 @@ $result = [ordered]@{
 
 if ($AsJson) {
     $result | ConvertTo-Json -Depth 10
+    if (-not $result.pass) { exit 1 }
 } else {
     Write-Host ("drain check: db={0}:{1}/{2} unpublished={3} publishing={4} processing={5} retry={6} intent={7} running={8} leases={9} queues={10}" -f `
         $DbHost, $DbPort, $SchemaName, $unpublished, $publishing, $processing, $retry, $intents, $running, $leases, $queues.Count)
@@ -213,8 +268,8 @@ if ($AsJson) {
     if ($blocking.Count -gt 0) {
         Write-Host ("blocking: {0}" -f ($blocking -join '; '))
     }
-}
-if (-not $result.pass) {
-    throw "拒绝切换/回退：仍有未收敛派发、执行、意图、租约或 Broker 消息；先 drain"
+    if (-not $result.pass) {
+        throw "拒绝切换/回退：仍有未收敛派发、执行、意图、租约或 Broker 消息；先 drain"
+    }
 }
 Write-Host 'drain check passed'

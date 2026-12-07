@@ -220,6 +220,7 @@ function Wait-StackHealth([string]$name, [int]$port) {
 
 $started = [ordered]@{}
 $ackBudgetChecked = $false
+$resolvedRabbitNode = $RabbitNode
 try {
     if ($Role -in @('all', 'api')) {
         $api = Start-StackProcess 'api' 'api' $ApiPort
@@ -231,6 +232,7 @@ try {
         # The API has declared the topology by now; fail closed before any Worker can consume.
         Invoke-AckBudgetPreflight
         $ackBudgetChecked = $true
+        $resolvedRabbitNode = [string]$script:ackBudgetResult.brokerNode
     }
     if ($Role -in @('all', 'worker')) {
         $worker = Start-StackProcess 'worker' 'worker' $WorkerPort
@@ -251,7 +253,7 @@ try {
         rabbitHost = $RabbitHost
         rabbitPort = $RabbitPort
         rabbitVhost = $RabbitVhost
-        rabbitNode = $RabbitNode
+        rabbitNode = $resolvedRabbitNode
         dispatchQueue = $DispatchQueue
         retryQueuePrefix = $RetryQueuePrefix
         executionTimeoutSeconds = $ExecutionTimeoutSeconds

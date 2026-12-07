@@ -104,6 +104,127 @@ function Invoke-R4RabbitCtlText([string]$RabbitCtl, [string[]]$Arguments) {
     }
 }
 
+function Resolve-R4RabbitDiagnostics([string]$RabbitCtl) {
+    $candidate = Join-Path (Split-Path -Parent $RabbitCtl) 'rabbitmq-diagnostics.bat'
+    if (Test-Path -LiteralPath $candidate) { return (Resolve-Path -LiteralPath $candidate).Path }
+    $command = Get-Command rabbitmq-diagnostics.bat -ErrorAction SilentlyContinue
+    if (-not $command) { $command = Get-Command rabbitmq-diagnostics -ErrorAction SilentlyContinue }
+    if (-not $command) { throw "找不到 rabbitmq-diagnostics（与 rabbitmqctl 同目录），请检查 -RabbitCtl: $RabbitCtl" }
+    return $command.Source
+}
+
+function Get-R4RabbitListeners([string]$RabbitCtl, [string]$NodeName) {
+    $diagnostics = Resolve-R4RabbitDiagnostics $RabbitCtl
+    $output = Invoke-R4RabbitCtlText $diagnostics @('-n', $NodeName, 'listeners')
+    $listeners = @()
+    foreach ($line in ($output -split "`r?`n")) {
+        if ($line -match 'Interface:\s*(.+?),\s*port:\s*(\d+),\s*protocol:\s*([A-Za-z0-9._/-]+)') {
+            $listeners += [ordered]@{
+                interface = $Matches[1].Trim()
+                port = [int]$Matches[2]
+                protocol = $Matches[3].Trim()
+            }
+        }
+    }
+    if ($listeners.Count -eq 0) { throw "无法从 rabbitmq-diagnostics 解析节点 $NodeName 的监听端口: $output" }
+    return @($listeners)
+}
+
+function Test-R4LoopbackHost([string]$HostName) {
+    $h = ([string]$HostName).Trim().Trim('[', ']').ToLowerInvariant()
+    if ($h -eq 'localhost' -or $h -eq '::1' -or $h -eq '0:0:0:0:0:0:0:1') { return $true }
+    return ($h -match '^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$')
+}
+
+function Test-R4NodeHostIsLocal([string]$NodeName) {
+    $nodeHost = ([string]$NodeName).Split('@')[-1].Trim().Trim('[', ']')
+    if ([string]::IsNullOrWhiteSpace($nodeHost)) { return $false }
+    if (Test-R4LoopbackHost $nodeHost) { return $true }
+    $localNames = @([System.Net.Dns]::GetHostName(), [System.Environment]::MachineName) |
+        ForEach-Object { ([string]$_).ToLowerInvariant() }
+    if ($localNames -contains $nodeHost.ToLowerInvariant()) { return $true }
+    $localAddresses = @(Resolve-R4HostAddresses ([System.Net.Dns]::GetHostName()))
+    $nodeAddresses = @(Resolve-R4HostAddresses $nodeHost)
+    return (@($nodeAddresses | Where-Object { $localAddresses -contains $_ }).Count -gt 0)
+}
+
+function Resolve-R4HostAddresses([string]$HostName) {
+    $h = ([string]$HostName).Trim().Trim('[', ']')
+    $addresses = @()
+    try {
+        $addresses = @([System.Net.Dns]::GetHostAddresses($h) | ForEach-Object { $_.IPAddressToString })
+    } catch { }
+    if ($addresses.Count -eq 0 -and $h -match '^\d{1,3}(\.\d{1,3}){3}$') { $addresses = @($h) }
+    return @($addresses | ForEach-Object { ([string]$_).Trim('[', ']').ToLowerInvariant() })
+}
+
+function Get-R4NodeHostAddresses([string]$RabbitCtl, [string]$NodeName) {
+    $raw = Invoke-R4RabbitCtlText $RabbitCtl @('-n', $NodeName, 'eval',
+        '{ok, H}=inet:gethostname(), inet:getaddrs(H, inet).')
+    $addresses = @()
+    foreach ($match in [regex]::Matches($raw, '\{(\d{1,3}),(\d{1,3}),(\d{1,3}),(\d{1,3})\}')) {
+        $addresses += ('{0}.{1}.{2}.{3}' -f $match.Groups[1].Value, $match.Groups[2].Value,
+            $match.Groups[3].Value, $match.Groups[4].Value)
+    }
+    return @($addresses | ForEach-Object { $_.ToLowerInvariant() })
+}
+
+function Assert-R4BrokerEndpointBinding([string]$RabbitCtl, [string]$NodeName,
+    [string]$AmqpHost, [int]$AmqpPort) {
+    if ([string]::IsNullOrWhiteSpace($AmqpHost)) { throw '需要 -AmqpHost 校验 Broker 目标' }
+    if ($AmqpPort -lt 1 -or $AmqpPort -gt 65535) { throw "非法 AMQP 端口: $AmqpPort" }
+    $listeners = @(Get-R4RabbitListeners $RabbitCtl $NodeName)
+    $amqpListeners = @($listeners | Where-Object { ([string]$_.protocol).StartsWith('amqp', [System.StringComparison]::OrdinalIgnoreCase) })
+    $samePort = @($amqpListeners | Where-Object { [int]$_.port -eq $AmqpPort })
+    $targetHost = ([string]$AmqpHost).Trim().Trim('[', ']').ToLowerInvariant()
+    $targetAddresses = @(Resolve-R4HostAddresses $targetHost)
+    $nodeAddresses = @()
+    $matched = $null
+    $matchKind = ''
+    foreach ($listener in $samePort) {
+        $iface = ([string]$listener.interface).Trim().Trim('[', ']').ToLowerInvariant()
+        if ($iface -eq $targetHost) {
+            $matched = $listener
+            $matchKind = 'listener-interface'
+            break
+        }
+        if ((Test-R4LoopbackHost $iface) -and (Test-R4LoopbackHost $targetHost)) {
+            $matched = $listener
+            $matchKind = 'listener-loopback'
+            break
+        }
+        $wildcard = ($iface -eq '0.0.0.0' -or $iface -eq '::' -or $iface -eq '*')
+        if ($wildcard) {
+            if ((Test-R4LoopbackHost $targetHost) -and (Test-R4NodeHostIsLocal $NodeName)) {
+                $matched = $listener
+                $matchKind = 'listener-wildcard-loopback'
+                break
+            }
+            if ($nodeAddresses.Count -eq 0) {
+                $nodeAddresses = @(Get-R4NodeHostAddresses $RabbitCtl $NodeName)
+            }
+            if (@($targetAddresses | Where-Object { $nodeAddresses -contains $_ }).Count -gt 0) {
+                $matched = $listener
+                $matchKind = 'listener-wildcard-node-address'
+                break
+            }
+        }
+    }
+    if ($null -eq $matched) {
+        $observed = ($amqpListeners | ForEach-Object { "{0}:{1}" -f $_.interface, $_.port }) -join ', '
+        throw "Broker 目标不一致：rabbitmqctl 节点 $NodeName 的 AMQP 监听为 [$observed]，应用配置为 $AmqpHost`:$AmqpPort；拒绝使用其他节点的队列/超时为实际 Worker 放行"
+    }
+    return [ordered]@{
+        node = $NodeName
+        amqpHost = $AmqpHost
+        amqpPort = $AmqpPort
+        matchedListener = ("{0}:{1}" -f $matched.interface, $matched.port)
+        matchKind = $matchKind
+        listeners = @($amqpListeners)
+        verified = $true
+    }
+}
+
 function Resolve-R4RabbitNode([string]$RabbitCtl, [string]$NodeName = '') {
     if (![string]::IsNullOrWhiteSpace($NodeName)) { return $NodeName }
     $nodeRaw = Invoke-R4RabbitCtlText $RabbitCtl @('eval', 'node().')

@@ -30,6 +30,7 @@ if ($AmqpPort -lt 1 -or $AmqpPort -gt 65535) { throw "非法 AMQP 端口: $AmqpP
 
 $RabbitCtl = Resolve-R4RabbitCtl $RabbitCtl
 $NodeName = Resolve-R4RabbitNode $RabbitCtl $NodeName
+$brokerBinding = Assert-R4BrokerEndpointBinding $RabbitCtl $NodeName $AmqpHost $AmqpPort
 $nodeTimeoutMs = Get-R4NodeConsumerTimeout $RabbitCtl $NodeName
 
 $queueRow = $null
@@ -60,6 +61,7 @@ $pass = ($amqpReachable -and $marginMs -ge 0 -and $actual -ge $MinimumConsumerTi
 
 $budget = [ordered]@{
     brokerNode = $NodeName
+    brokerBinding = $brokerBinding
     amqpHost = $AmqpHost
     amqpPort = $AmqpPort
     amqpReachable = $amqpReachable
@@ -91,10 +93,11 @@ $budget = [ordered]@{
 }
 $budget | ConvertTo-Json -Depth 6
 if (-not $pass) {
-    $observed = "effective={0}ms source={1} node={2}ms queueArg={3} policy={4} required={5}ms (execution={6}s cleanup={7}s persist={8}s ack={9}s) amqp={10}:{11} reachable={12}" -f `
+    $observed = "effective={0}ms source={1} node={2}ms queueArg={3} policy={4} required={5}ms (execution={6}s cleanup={7}s persist={8}s ack={9}s) amqp={10}:{11} reachable={12} binding={13}" -f `
         $actual, $effective.timeoutSource, $effective.nodeConsumerTimeoutMs,
         $effective.queueArgumentConsumerTimeoutMs, $effective.policyConsumerTimeoutMs,
         $requiredConsumerTimeoutMs, $ExecutionTimeoutSeconds, $CleanupBudgetSeconds,
-        $PersistBudgetSeconds, $AckBudgetSeconds, $AmqpHost, $AmqpPort, $amqpReachable
+        $PersistBudgetSeconds, $AckBudgetSeconds, $AmqpHost, $AmqpPort, $amqpReachable,
+        $brokerBinding.matchKind
     throw "Broker 健康且队列存在，但 ACK 预算不足：$observed"
 }
