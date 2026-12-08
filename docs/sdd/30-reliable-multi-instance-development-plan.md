@@ -90,7 +90,7 @@ flowchart LR
 
 **前置条件**。M1 已验收。固定相同的 JWT 密钥来源、用户库、迁移版本和客户端访问地址。用负载均衡连接两个启用同一版本的 API，保留独立实例标识和测试直达端口。进程内状态、缓存和计时器逐项说明归属。
 
-**本轮结果（2026-12-08）**。M2-01 至 M2-06 已在本机隔离环境完成实测，410 单测 + 146 集成测试通过（0 失败、0 跳过），部署脚本回归通过。第四轮复审后，M2-02 补齐两条真实异常路径：真实 InnoDB 死锁返回 503 `TASK_QUOTA_BUSY`（2.475 秒），任务保持 pending、无 intent/outbox/reservation/GPU lease 残留，同键重放只创建一套调度行；Hikari 单连接池耗尽时 start/retry 返回 503 `TASK_QUOTA_BUSY`（约 1.53 秒），任务/run/attempt 不变，锁释放后同键重放各新增一套调度行。原 20 路跨 A/B start 仍为 4 接受、16 拒绝（9×`TASK_QUOTA_EXCEEDED`、7×`TASK_USER_QUOTA_EXCEEDED`），最大 506.7 ms，无 timeout、无 500、无业务残留。最终源码 `6b04535` 的五个 CI Job 全绿。完整证据见 [`32-m2-acceptance.md`](32-m2-acceptance.md)，退出条件待评审确认。
+**本轮结果（2026-12-08）**。M2-01 至 M2-06 已在本机隔离环境完成实测，部署脚本回归通过。第五轮复审后，M2-02 补齐两条真实异常路径：本机 MySQL 代理让 MySQL 实际提交但 JDBC 收不到提交确认，目标返回 503 `TASK_QUOTA_BUSY`（1.502 秒），任务为 `running`，幂等记录仍为 `succeeded`（responseCode=200）；跨 API 同键重放 200，run/attempt 不变，调度行不增加。单连接池探针按 `task.start`/`task.retry` 分别确认失败发生在业务事务开启阶段，start/retry 均返回 503 `TASK_QUOTA_BUSY`（约 3.83/3.86 秒），任务/run/attempt 不变、幂等占位归 0，重放各新增一套调度行。生产连接池 24 下 20 路跨 A/B start 为 4 接受、16 拒绝（12×`TASK_QUOTA_EXCEEDED`、4×`TASK_USER_QUOTA_EXCEEDED`），最大 393.6 ms，无 503/500/timeout、无业务残留。完整证据见 [`32-m2-acceptance.md`](32-m2-acceptance.md)；待本轮源码与文档 CI 通过并送复审后确认 M2 退出条件，M3 保持暂停。
 
 ### 实施顺序
 

@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "phase": "M2",
-  "generatedAt": "2026-12-08T11:32:00+08:00",
+  "generatedAt": "2026-12-08T12:15:00+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
-  "gitSha": "6b04535",
-  "reviewRound": 4,
+  "gitSha": "bd39ca8",
+  "reviewRound": 6,
   "stageOutcome": "pending-review",
   "topology": {
     "loadBalancer": "127.0.0.1:31080",
@@ -96,10 +96,10 @@
         "accepted": 4,
         "rejected": 16,
         "rejectCodes": {
-          "TASK_QUOTA_EXCEEDED": 9,
-          "TASK_USER_QUOTA_EXCEEDED": 7
+          "TASK_QUOTA_EXCEEDED": 12,
+          "TASK_USER_QUOTA_EXCEEDED": 4
         },
-        "maxLatencyMs": 506.7,
+        "maxLatencyMs": 393.6,
         "clientTimeouts": 0,
         "internalErrors": 0,
         "global": 4,
@@ -111,7 +111,8 @@
         "busyProbeLatencyMs": 3310.7,
         "busyProbeTaskStatus": "pending",
         "capacityAfterCancel": 0,
-        "reservedAfterCancel": 0
+        "reservedAfterCancel": 0,
+        "poolMaximumSize": 24
       }
     },
     {
@@ -190,42 +191,92 @@
     },
     {
       "id": "P1-transaction-start-pool-exhaustion",
-      "summary": "TransientDatabaseFailure recognizes CannotCreateTransactionException, CannotGetJdbcConnectionException, SQLTransientConnectionException and SQLSTATE class 08. PreDefenseTaskController maps deadlock/connection-unavailable to 503 after the transaction boundary; JwtAuthenticationFilter returns the same 503 instead of a misleading 401 when its account-state lookup cannot get a connection.",
+      "summary": "The probe now proves the failure occurs while opening the business transaction, not during authentication or idempotency lookup. It polls the target operation's claim, takes the global row lock, occupies the only pool connection with a holder, and checks the target's stage log plus Hikari exception. start/retry are queried with their own operation and must leave zero claim rows before replay.",
       "evidence": [
-        "migration-backend/src/main/java/com/securitymodel/application/task/TransientDatabaseFailure.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/RequestIdempotencyService.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/BusinessTransactionStartException.java",
         "migration-backend/src/main/java/com/securitymodel/interfaces/web/PreDefenseTaskController.java",
-        "migration-backend/src/main/java/com/securitymodel/infrastructure/security/JwtAuthenticationFilter.java",
         "migration-backend/src/test/java/com/securitymodel/application/task/TransientDatabaseFailureTest.java",
-        "migration-backend/src/test/java/com/securitymodel/infrastructure/security/JwtAuthenticationFilterTest.java",
         "scripts/dev/m2_02_pool_exhaustion.py",
         "tmp/m2-02-pool-exhaustion.json"
       ],
       "observed": {
         "poolMaximumSize": 1,
         "connectionTimeoutMs": 1500,
-        "startTaskId": "2130139583012691969",
-        "start503LatencyMs": 1528.6,
-        "startStarved503LatencyMs": 1523.6,
-        "startStarved429LatencyMs": 3178.2,
+        "preBusinessDelayMs": 1500,
+        "startTaskId": "2130148568919027713",
+        "startStatus": 503,
+        "startCode": "TASK_QUOTA_BUSY",
+        "startLatencyMs": 3832.3,
+        "startStageMarker": true,
+        "startStageException": "Could not open JDBC Connection",
         "startTaskUnchanged": true,
         "startDispatchUnchanged": true,
+        "startClaimAfterFailure": 0,
         "startReplayStatus": 200,
         "startReplayAttempt": 1,
         "startReplayAddedRows": 1,
         "startReplayIdempotencyRows": 1,
         "startReplayIdempotencyStatus": "succeeded",
-        "retryTaskId": "2130139631490457602",
-        "retry503LatencyMs": 1529.8,
-        "retryStarved503LatencyMs": 1514.6,
-        "retryStarved429LatencyMs": 3155.6,
+        "retryTaskId": "2130148620546715649",
+        "retryStatus": 503,
+        "retryCode": "TASK_QUOTA_BUSY",
+        "retryLatencyMs": 3858.9,
+        "retryStageMarker": true,
+        "retryStageException": "Could not open JDBC Connection",
         "retryTaskUnchanged": true,
         "retryDispatchUnchanged": true,
+        "retryClaimAfterFailure": 0,
         "retryReplayStatus": 200,
         "retryReplayAttempt": 2,
         "retryReplayAddedRows": 1,
-        "retryReplayIdempotencyRows": 0,
+        "retryReplayIdempotencyRows": 1,
+        "retryReplayIdempotencyStatus": "succeeded",
+        "capacityAfter": {
+          "global": 0,
+          "user:1": 0,
+          "user:4": 0
+        },
         "internalErrors": 0,
         "clientTimeouts": 0
+      }
+    },
+    {
+      "id": "P1-commit-ack-unknown-outcome",
+      "summary": "The idempotency cleanup only deletes a claim while it is still processing. A commit whose acknowledgement is lost leaves the already committed succeeded row untouched; the next same-key request returns the stored response instead of creating another run. A local MySQL proxy forwards COMMIT but drops its server response to reproduce this outcome.",
+      "evidence": [
+        "migration-backend/src/main/java/com/securitymodel/application/task/RequestIdempotencyMapper.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/IdempotencyRecordStore.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/RequestIdempotencyService.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/TransientDatabaseFailure.java",
+        "migration-backend/src/test/java/com/securitymodel/application/task/MySqlTaskPersistenceIT.java",
+        "scripts/dev/m2_02_commit_ack_proxy.py",
+        "scripts/dev/m2_02_commit_ack.py",
+        "tmp/m2-02-commit-ack.json"
+      ],
+      "observed": {
+        "taskId": "2130148025966292993",
+        "targetStatus": 503,
+        "targetCode": "TASK_QUOTA_BUSY",
+        "targetLatencyMs": 1502.0,
+        "databaseCommitted": true,
+        "taskStatusAfter": "running",
+        "runId": "447c8db8-3862-452e-bc39-eada296c675f",
+        "attempt": 1,
+        "idempotencyRowsAfter": 1,
+        "idempotencyStatusAfter": "succeeded",
+        "storedResponseCode": 200,
+        "replayStatus": 200,
+        "replayRunUnchanged": true,
+        "replayAttemptUnchanged": true,
+        "replayDispatchRows": {
+          "sys_task_dispatch_intent": 1,
+          "sys_dispatch_outbox": 1,
+          "sys_task_quota_reservation": 1,
+          "sys_gpu_lease": 0
+        },
+        "replayIdempotencyRows": 1,
+        "replayIdempotencyStatus": "succeeded"
       }
     }
   ],
@@ -278,10 +329,10 @@
         "accepted": 4,
         "rejected": 16,
         "rejectCodes": {
-          "TASK_QUOTA_EXCEEDED": 9,
-          "TASK_USER_QUOTA_EXCEEDED": 7
+          "TASK_QUOTA_EXCEEDED": 12,
+          "TASK_USER_QUOTA_EXCEEDED": 4
         },
-        "maxLatencyMs": 506.7,
+        "maxLatencyMs": 393.6,
         "clientTimeouts": 0,
         "internalErrors": 0,
         "global": 4,
@@ -334,18 +385,33 @@
           "start": {
             "status": 503,
             "code": "TASK_QUOTA_BUSY",
-            "latencyMs": 1528.6
+            "latencyMs": 3832.3
           },
           "retry": {
             "status": 503,
             "code": "TASK_QUOTA_BUSY",
-            "latencyMs": 1529.8
+            "latencyMs": 3858.9
           },
+          "stage": "business-transaction-start",
           "taskStateUnchanged": true,
+          "claimAfterFailure": 0,
           "residue": 0,
           "replayDispatchSets": 1,
+          "replayIdempotencyRows": 1,
           "internalErrors": 0,
           "clientTimeouts": 0
+        },
+        "poolMaximumSize": 24,
+        "commitAckProbe": {
+          "targetStatus": 503,
+          "targetCode": "TASK_QUOTA_BUSY",
+          "targetLatencyMs": 1502.0,
+          "databaseCommitted": true,
+          "taskStatus": "running",
+          "idempotencyStatus": "succeeded",
+          "storedResponseCode": 200,
+          "replayStatus": 200,
+          "replayDispatchSets": 1
         }
       },
       "assertions": [
@@ -354,8 +420,9 @@
         "no client timeout or INTERNAL_ERROR occurs in the 20-way start storm",
         "failed starts leave no task, intent, outbox, reservation or GPU-lease residue",
         "a real InnoDB deadlock returns HTTP 503 TASK_QUOTA_BUSY with no residue",
-        "transaction-start pool exhaustion returns HTTP 503 TASK_QUOTA_BUSY",
-        "a held global lock returns TASK_QUOTA_BUSY with HTTP 429",
+        "transaction-start pool exhaustion returns HTTP 503 TASK_QUOTA_BUSY and leaves zero claim rows",
+        "a lost commit acknowledgement never deletes a succeeded idempotency row",
+        "same-key replay after an unknown commit returns the stored response without another run",
         "cancel releases exactly once and returns capacity to zero"
       ],
       "evidence": [
@@ -363,11 +430,14 @@
         "tmp/m2-02-quota-busy.json",
         "tmp/m2-02-deadlock.json",
         "tmp/m2-02-pool-exhaustion.json",
+        "tmp/m2-02-commit-ack.json",
         "tmp/m2-01-02-cancel.json",
         "scripts/dev/m2_02_quota_stress.py",
         "scripts/dev/m2_02_quota_busy.py",
         "scripts/dev/m2_02_deadlock.py",
-        "scripts/dev/m2_02_pool_exhaustion.py"
+        "scripts/dev/m2_02_pool_exhaustion.py",
+        "scripts/dev/m2_02_commit_ack_proxy.py",
+        "scripts/dev/m2_02_commit_ack.py"
       ]
     },
     {
@@ -491,14 +561,14 @@
     }
   ],
   "testGate": {
-    "command": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it",
-    "unitTests": 410,
-    "integrationTests": 146,
+    "command": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it (REDIS_IT=true, RABBIT_IT=true, RABBIT_IT_PORT=5673)",
+    "unitTests": 411,
+    "integrationTests": 147,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
     "exitCode": 0,
-    "log": "tmp/m2-full-verify11.log",
+    "log": "tmp/m2-full-verify13.log",
     "scriptRegression": "scripts/dev/Test-SecurityModelStackScripts.ps1 exit 0",
     "startupRollback": "scripts/dev/Test-M2StartFailureRollback.ps1 passed=true exit 0",
     "initGuard": "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1 exit 0",
