@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
   "phase": "M2",
-  "generatedAt": "2026-12-08T09:40:00+08:00",
+  "generatedAt": "2026-12-08T10:36:00+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
-  "gitSha": "94082f9",
+  "gitSha": "9dd12e4",
   "reviewRound": 3,
   "stageOutcome": "pending-review",
   "topology": {
@@ -116,16 +116,21 @@
     },
     {
       "id": "P1-ci-cancel-test-sync",
-      "summary": "The cancellation integration test now waits for a valid python-children.json before canceling, removing the race between cancel and the child's first process-tree record.",
+      "summary": "The cancellation test waits for a valid python-children.json before canceling; each R3 case also clears its quota reservation and resets reserved_count so earlier cases cannot starve later starts.",
       "evidence": [
         "migration-backend/src/test/java/com/securitymodel/application/task/R3ProductionExecutorChainIT.java",
         "tmp/m2-cancel-it-fixed-1.log",
         "tmp/m2-cancel-it-fixed-5.log",
-        "tmp/m2-full-verify8.log"
+        "tmp/m2-r3-class-1.log",
+        "tmp/m2-r3-class-3.log",
+        "tmp/m2-full-verify9.log"
       ],
       "observed": {
         "singleTestRepeats": 5,
         "singleTestPassed": 5,
+        "fullClassRepeats": 3,
+        "fullClassPassed": 3,
+        "fullClassTestsPerRun": 5,
         "fullUnitTests": 403,
         "fullIntegrationTests": 146,
         "failures": 0,
@@ -370,7 +375,7 @@
     "errors": 0,
     "skipped": 0,
     "exitCode": 0,
-    "log": "tmp/m2-full-verify8.log",
+    "log": "tmp/m2-full-verify9.log",
     "scriptRegression": "scripts/dev/Test-SecurityModelStackScripts.ps1 exit 0",
     "startupRollback": "scripts/dev/Test-M2StartFailureRollback.ps1 passed=true exit 0",
     "initGuard": "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1 exit 0",
@@ -383,14 +388,20 @@
       "runs": 5,
       "passed": 5,
       "logs": "tmp/m2-cancel-it-fixed-1.log .. tmp/m2-cancel-it-fixed-5.log"
+    },
+    "r3ClassRepeats": {
+      "runs": 3,
+      "passed": 3,
+      "testsPerRun": 5,
+      "logs": "tmp/m2-r3-class-1.log .. tmp/m2-r3-class-3.log"
     }
   },
   "ci": {
-    "runId": 47968650904,
-    "headSha": "94082f996bb3f8890e48b3c9bfea42ac88168030",
-    "sourceSha": "94082f9",
-    "note": "includes bc8bfbb quota fix, f290708 CI annotations, and 94082f9 cancellation-test synchronization",
-    "url": "https://github.com/1990571096/security_model/actions/runs/47968650904",
+    "runId": 47971563123,
+    "headSha": "9dd12e4e0ceab0a3afe967b7e4c949cf016ed603",
+    "sourceSha": "9dd12e4",
+    "note": "includes bc8bfbb quota fix, f290708 CI annotations, 94082f9 cancellation-test synchronization, and 9dd12e4 per-case quota cleanup",
+    "url": "https://github.com/1990571096/security_model/actions/runs/47971563123",
     "jobs": {
       "python": "success",
       "deployment-scripts": "success",
@@ -414,6 +425,14 @@
         "step": "Verify migration backend",
         "failure": "R3ProductionExecutorChainIT.cancelStopsTheRealChildAndDoesNotLeaveARecoverableIntent lease not released",
         "resolvedBy": "94082f9"
+      },
+      {
+        "runId": 47969293858,
+        "headSha": "f30eaa4",
+        "job": "backend",
+        "step": "Verify migration backend",
+        "failure": "same cancellation IT failed in 0.023s after earlier cases left quota reservations or non-zero reserved_count",
+        "resolvedBy": "9dd12e4"
       }
     ]
   },
