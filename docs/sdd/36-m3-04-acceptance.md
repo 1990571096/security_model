@@ -164,7 +164,7 @@ $env:M3_OUT = '.\tmp\m3-04-acceptance.json'
 
 - 后端无改动，本轮未重跑全量单测/集成测试；沿用基线 `e421611` 的结果：单测 417 项零失败零跳过，集成 148 项零失败（12 项因本机默认端口无 Redis/Rabbit 按条件跳过）。
 - 新增脚本的语法检查：`Start-SecurityModelM3.ps1`、`Restart-SecurityModelM3Worker.ps1` 通过 PowerShell 解析检查，`m3_04_acceptance.py` 通过 `py_compile`。
-- CI：实现提交 `2ff1519`（`feat(m3): same-node worker crash recovery drill and M3-04 acceptance`）的 run `48047190236`，5 个 Job 全绿（`backend` / `python` / `frontend` / `init-scripts` / `deployment-scripts`）。`038e0a7`（M3-03 签收记录）与该提交同批推送，CI 在头提交上执行。
+- CI：实现提交 `2ff1519`（`feat(m3): same-node worker crash recovery drill and M3-04 acceptance`）的 run `48047190236`，5 个 Job 全绿（`backend` / `python` / `frontend` / `init-scripts` / `deployment-scripts`）。`038e0a7`（M3-03 签收记录）与该提交同批推送，CI 在头提交上执行。补充 CI 记录的提交 `dbb67c0` 的 run `48048208401` 同样 5 个 Job 全绿。
 
 ## 9. 证据文件
 
