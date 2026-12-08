@@ -1,8 +1,8 @@
 # M3-02 跨 Worker 重投验收
 
-- 状态：**验收通过，待复审签收；M3-03 未启动**
+- 状态：**已签收（2026-12-08）；签收基线 `443d5dc`（代码 `827851b`）**
 - 验收日期：2026-12-08（Asia/Shanghai）
-- M3-01 签收基线：`b557a38`；M3-02 实现提交：`2b0677d`；修复提交：`b40feef`、`827851b`
+- M3-01 签收基线：`b557a38`；M3-02 实现提交：`2b0677d`；修复提交：`b40feef`、`827851b`；验收文档提交：`443d5dc`
 - 分支：`feature/m3-dual-worker`
 - 范围：同机双 JVM、双虚拟槽、75 秒短桩、15 秒领取 TTL，验证「到期后 W2 收到原消息与带新 `messageId` 的同轮重放」的延后结算路径。不验证跨物理机容器、真实 GPU 多实例与 M3-03 起失联写回。
 
@@ -80,7 +80,7 @@ $env:M3_OUT = '.\tmp\m3-02-acceptance.json'
 | 两条账本最终一致 | 通过 | M0/M1 均 `terminal success`（`TASK_SUCCESS`，143.8s 内） | `finalSnapshot` / `settledAfterSeconds` |
 | 注入可路由 | 通过 | 两次注入 `unroutable=0` | `injection` |
 
-任务 `2130221060735926274`，runId `4456c2b9-ce5a-4c03-b66f-c7b715ae3db8`，attempt 1。中段快照证明 M0 的 claim token 未被抢占（`claim_owner` 仍为 W1、`claim_until` 已过期但行仍 `processing`），即活执行保护生效；M1 的 `DISPATCH_EXECUTION_ALIVE_REMOTE` 只能由「非本机 accepted 且租约存活」的 W2 产生，证明跨 Worker 收到并正确延后。
+任务 `2130221060735926274`，runId `4456c2b9-ce5a-4c03-b66f-c7b715ae3db8`，attempt 1。中段快照以可观测字段证明 M0 未被抢占：`claim_owner` 仍为 W1、`claim_until` 已过期而行仍为 `processing`。探针未采集 `claim_token`（`sys_dispatch_consumption.claim_token` 存在但未纳入快照），因此本轮不以 token 相等作为判据，改以「持有者 + 领取到期时间 + 行状态」三字段为准；如需 token 级证据，留待 M3-03 起的探针补齐。M1 的 `DISPATCH_EXECUTION_ALIVE_REMOTE` 只能由「非本机 accepted 且租约存活」的 W2 产生，证明跨 Worker 收到并正确延后。
 
 ## 5. 后端改动与测试
 
