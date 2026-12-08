@@ -1,10 +1,10 @@
 # M2 双 API、跨实例配额、导出与 Relay 接管验收记录
 
 - 阶段：M2（双 API + 单逻辑 Relay + 单 Worker）
-- 状态：**M2-01 至 M2-06 已按第二轮评审意见复验，待复审签收**
-- 验收日期：2026-12-07（Asia/Shanghai）
+- 状态：**M2-01 至 M2-06 已按第三轮评审意见复验，待复审签收**
+- 验收日期：2026-12-08（Asia/Shanghai）
 - M1 签收基线：源码 `2e4b7da`，验收文档 `6951a0b`
-- 上一轮 M2 源码：`4cb9c74`；本轮修复提交见第 1 节
+- 上一轮 M2 源码：`46ddcfa`；本轮源码 `bc8bfbb`，CI 诊断提交 `f290708`
 - 机器可读清单：[32-m2-acceptance.json](32-m2-acceptance.json)
 
 ## 1. 版本与拓扑
@@ -12,7 +12,7 @@
 | 项目 | 值 |
 | --- | --- |
 | 分支 | `feature/r3-dispatch-idempotency` |
-| 本轮修复提交 | `46ddcfa` |
+| 本轮修复提交 | 源码 `bc8bfbb`；CI 诊断 `f290708` |
 | M1 源码 | `2e4b7dac4237b11f3e093244a47d12c0d251d270` |
 | 负载均衡 | `127.0.0.1:31080`，轮询 A/B，主动健康检查 |
 | API A | `127.0.0.1:31081`，`instanceId=api-a` |
@@ -27,13 +27,14 @@
 
 拓扑保持「负载均衡 + 双 API + 两个 Relay 候选组成的单逻辑 Relay + 单 Worker」。两个 API 都参与 Relay 选举，任一时刻只有一个持有 MySQL 租约并领取 Outbox。双 Worker 留到 M3。
 
-## 2. 第二轮评审问题的修复
+## 2. 第二轮与第三轮评审问题的修复
 
 | 问题 | 修复 | 验证 |
 | --- | --- | --- |
 | P1：`-PrepareDatabase` 可能清空存量库，且初始化目标可能与应用不同 | `R4.PrepareDatabase.ps1` 改为 `InitializeSecurityModelDatabase.ps1` 的薄包装，原样传递 `DbHost/DbPort/DbUser`，复用 `sys_dev_init_marker` 空库保护；`InitializeSecurityModelDatabase.ps1` 新增 `-DbUser`；`Start-SecurityModelMultiInstance.ps1` 的 `-PrepareDatabase` 透传同一组连接参数 | 守卫测试同时调用开发入口与 R4 包装器，带哨兵数据的非空库均被拒绝，2 张表和 2 条哨兵保持不变；错误端口 33999 不会落到 3306 的哨兵库。全新 schema 初始化得到 52 张表和 `sys_dev_init_marker=1`。临时 TCP 转发 3307→3306，用 `-DbPort 3307` 初始化成功，证明端口参数确实生效 |
 | P1：导出租约过期后旧执行仍可能覆盖重试产物 | claim 时使用 `export-<id>-<claimToken前8位>` 独立目录；执行期间按租约 1/3 间隔条件续租，失租立即杀整棵子进程树；进程结束再做一次条件续租；ZIP/metadata 用 `ATOMIC_MOVE` 发布；`markSuccess` 返回非 1 时不发布；恢复扫描改为周期执行，并对任何未来租约一律跳过 | E2E：租约 15 秒、恢复扫描 3 秒。A 执行中强杀后，B 在 11.433 秒内将导出收敛为 `failed/EXPORT_INTERRUPTED` 并允许重试；重试新 ZIP SHA-256 `65763fbc51de44cb704cc6d03d2ca89cd4b79518afdab9089d74dbd18d3f1089`，B 下载字节和哈希一致；旧执行迟到结束只留下 `.part`，没有 `.zip`，旧 token 无法发布 |
 | P2：M2 启动中途失败留下部分进程 | `Start-SecurityModelMultiInstance.ps1` 把 A/B/Worker/LB 启动和 topology 写入包在 `try/catch`；失败时先杀 LB，再停已写 state 的进程，把现场归档为 `<StateRoot>.failed.<时间戳>`，重建空 StateRoot 后抛错；`Stop-SecurityModelMultiInstance.ps1` 增加 `-Force` 透传 | `Test-M2StartFailureRollback.ps1` 两个场景均通过：占住 API B 端口 31282，启动退出码 1、回滚 ok、失败现场归档；用同一 StateRoot 重试直接进入 jar 校验，不再报“已有运行记录”。占住 LB 端口 31280，A/B/Worker 全部启动后 LB 未就绪，超时后整体回滚。脚本整体退出码 0 |
+| P1：M2-02 在 20 路 start 风暴下锁等待表现为 timeout/500 | 配额预留移到 claim、intent、outbox 之后，只在事务尾部持有 `global` 行锁；配额写入使用嵌套事务 savepoint，锁等待最多重试 3 次（20/50 ms），单条配额语句 1 秒超时；锁等待/死锁映射为 `TASK_QUOTA_BUSY` 并返回 HTTP 429；Hikari 上限提高到 24、获取连接超时 3 秒；连接池耗尽返回 503 `TASK_QUOTA_BUSY` | 20 条不同任务跨 A/B 并发 start：4 接受、16 拒绝（14×`TASK_QUOTA_EXCEEDED`、2×`TASK_USER_QUOTA_EXCEEDED`），最大耗时 514.1 ms，无 timeout、无 500；`global=4 / user:1=2 / user:4=2`，reservation 与容量一致。人为持锁 8 秒的负例返回 429 `TASK_QUOTA_BUSY`，耗时 3.311 秒，任务仍 pending、四类业务表无残留、容量为 0 |
 
 **未改业务判断的诊断日志。** `PythonLddTaskExecutor` 新增执行器配置与 `isConfigured` 失败原因日志，便于区分 workspace、脚本和可执行文件三类配置错误；`Start-SecurityModelStack.ps1` 新增 `-PythonScript` 并写入 JVM 参数，测试可用计数 stub 替换真实适配器。
 
@@ -42,7 +43,7 @@
 | 编号 | 结论 | 注入与动作 | 实测值 | 断言 | 证据 |
 | --- | --- | --- | --- | --- | --- |
 | M2-01 | **通过** | 20 并发同键同体经 A/B 创建；同键异体；另一用户同键；未认证；成功后重放；另补 start、retry 各 20 并发同键 | 创建 20×201，同一 taskId `2129840713078722562`，实例覆盖 `api-a/api-b`；同键异体 409；`m2user` 同键 201 且任务隔离；未认证 401；重放 201 同一 taskId。补充轮：新任务 `2129869424490471425` 的 20 并发 start 全部 200，既有失败任务 `2129849735643189249` 的 20 并发 retry 全部 200；每轮当前 run 仅 1 条 intent、1 条 outbox、1 条 reservation；越权 start 返回 403 `ACCESS_DENIED` | 并发同键只产生一个业务结果；不同用户不共享幂等键；重放不新增执行轮次 | `tmp/m2-01-acceptance2.json`、`tmp/m2-01-02-extra.json`、`scripts/dev/m2_01_acceptance.py`、`scripts/dev/m2_m1_extra_probe.py` |
-| M2-02 | **通过** | 全局上限 4、每用户上限 3；两用户各 10 条不同命令，跨 A/B 并发 start，Worker 停止；另补重启后容量、20 并发取消 | 存量证据：接受 4 条（admin 3、m2user 1），15×`TASK_QUOTA_EXCEEDED`，1×`TASK_USER_QUOTA_EXCEEDED`，`global=4 / user:1=3 / user:4=1`。补充轮：重启 A/B 后容量仍为 `global=2 / user:1=2`；两个任务各 20 并发 cancel，每个任务恰好 1×200 + 19×400 `TASK_COMMAND_INVALID`，容量归 0，每个 run 的 reservation 只 release 一次。重跑 20 条不同任务 start 仍只接受 4 条，未超配 | 跨实例不超配；取消与重复结算恰好释放一次；重启不丢额度 | `tmp/m2-02-quota2.json`、`tmp/m2-01-02-extra.json`、`tmp/m2-01-02-cancel.json`、`scripts/dev/m2_02_quota.py` |
+| M2-02 | **通过** | 全局上限 4、每用户上限 2；两用户各 10 条不同命令，跨 A/B 并发 start；另补重启后容量、20 并发取消、人为持锁 8 秒的 busy 负例 | 本轮 20 并发：创建 20×201；start 接受 4 条、拒绝 16 条（14×`TASK_QUOTA_EXCEEDED`、2×`TASK_USER_QUOTA_EXCEEDED`），无 timeout、无 500，最大耗时 514.1 ms；容量 `global=4 / user:1=2 / user:4=2`，reserved 与 global 均为 4；16 条拒绝任务的 status 全为 `pending`，intent/outbox/reservation/GPU lease 均为 0。busy 负例返回 429 `TASK_QUOTA_BUSY`，3.311 秒，任务 pending、无残留、容量 0。取消后容量与 reserved 均归 0 | 跨实例不超配；高并发返回稳定配额/繁忙码且不超时；失败请求无业务残留；取消与重复结算恰好释放一次；重启不丢额度 | `tmp/m2-02-quota-stress.json`、`tmp/m2-02-quota-busy.json`、`scripts/dev/m2_02_quota_stress.py`、`scripts/dev/m2_02_quota_busy.py`、`tmp/m2-02-quota2.json`、`tmp/m2-01-02-cancel.json` |
 | M2-03 | **通过** | 用 raw socket 发送完整请求后立即关闭，不读响应；1.5 秒后经 B 同键重放 create 和 start | create A 丢失 1.505 秒，B 重放 201，taskId `2129870167565959170`；start A 丢失 1.507 秒，B 重放 200。库中同名任务仅 1 行，run `0f283f57-c568-4061-bba3-396efc978f25`，attempt 1；`task.create`、`task.start` 幂等记录各 1 条；该 run 的 intent/outbox/reservation 各 1 条；容量 `global=1`，取消后归 0 | 数据库已提交但客户端未收到响应时，另一实例重放能找回原结果，不重复任务/配额/Outbox | `tmp/m2-03-response-loss.json`、`scripts/dev/m2_03_response_loss.py` |
 | M2-04 | **通过** | Relay 持有者领取 Outbox 后强杀；租约过期后另一实例接管并重新发布；Worker 收到重复投递 | 计数 stub 任务 `2129873756875182082`，run `d8f71cbd-728c-4566-8e37-353f3ea36940`，首次执行成功，Python 记录 1 次。把 outbox 26 置为 `publishing`、`claim_until=+65s` 后强杀持有 Relay 的 API A（pid 39416）；B 取得新租约 `generation=26`，71.17 秒后重新发布，outbox 变为 `published`、`publish_attempts=2`；Worker 对重复消息按终态消费账本 ACK，Python 执行记录仍为 1，consumption ledger 仍只有 1 条 `terminal` | 同一运行轮次只执行一次；Relay 接管后 Outbox 能在 90 秒内收敛；重复投递不改写业务结果 | `tmp/m2-04-duplicate-final.json`、`tmp/m2-04-duplicate-setup.json`、`tmp/m2-04-duplicate-convergence.json`、`tmp/m2-task-executions.log` |
 | M2-05 | **通过** | ① A 提交真实 CIFAR-10 子集导出；② B 在线时强杀正在执行的 A，由 B 回收并授权重试；③ 旧执行迟到完成；④ A/B 下载比对 | 正常导出 exportId `3`，SHA-256 `996483053f336595adcadba2e289e23fa02d335d136d60f06231bd4f779930ee`，A/B 一致；`m2user` 下载 403。恢复轮 exportId `6`：A 于 17:19:37.814 被强杀，B 于 17:19:49.112 完成过期回收（11.433 秒），状态 `failed/EXPORT_INTERRUPTED`；经 B 重试成功，SHA-256 `65763fbc51de44cb704cc6d03d2ca89cd4b79518afdab9089d74dbd18d3f1089`，150393998 字节，B 下载一致；旧执行 17:20:24 结束，旧目录只有 `.part` 和日志，无 `.zip` | B 启动不误杀 A 的活跃导出；过期执行可被存活实例回收；旧执行迟到不能发布或覆盖新产物；A/B 下载字节一致 | `tmp/m2-05-lease-recovery.json`、`tmp/m2-05-lease-recovery.zip`、`tmp/m2-05-a.zip`、`tmp/m2-05-b.zip` |
@@ -52,7 +53,7 @@
 
 **M2-01/02 补充并发。** 20 并发 start/retry 使用同一幂等键，20/20 返回 200，数据库按当前 `run_id + attempt` 查询只有一套快照、intent、Outbox 和配额预留；历史 attempt 的旧行已 abandoned/released，不计入当前轮。越权 start 在写入前返回 403，库中无副作用。两个任务各 20 并发 cancel，每个任务只有一次成功，容量只释放一次。重启 A/B 后容量与重启前一致。
 
-**M2-02 的额外压力观察。** 在本机 20 条不同任务同时 start 的压力轮中，仍只有 4 条被接受、16 条被拒绝，`global` 从未超过 4；但其中 11 条客户端 10 秒超时、5 条返回 `INTERNAL_ERROR`，日志落在 `TaskQuotaMapper.ensureCapacity` 的语句超时，不是超配。该轮不作为配额错误码的验收证据；配额语义仍以 `tmp/m2-02-quota2.json` 的 15×`TASK_QUOTA_EXCEEDED` + 1×`TASK_USER_QUOTA_EXCEEDED` 和本轮容量/取消结果为准。该现象属于本机 20 路 start 风暴下的锁等待表现，已记录，未在本次 M2 修复范围内改变配额事务边界。
+**M2-02 的压力闭环。** 上一轮记录的 20 路 start 风暴已在本轮修复：配额预留移到事务尾部，`global` 行锁不再覆盖 claim、intent、outbox；锁等待使用嵌套事务 savepoint 最多重试 3 次，失败统一返回 `TASK_QUOTA_BUSY`/429。同一 20 条不同任务跨 A/B 压力轮现在 4 接受、16 拒绝，全部在 514 ms 内返回稳定错误码，无 timeout、无 500；人为持锁 8 秒的负例在 3.311 秒返回 429，且失败任务无任何业务残留。旧 `tmp/m2-02-quota2.json` 仍保留为 4/3 配置下的历史语义证据，本轮以 `tmp/m2-02-quota-stress.json` 和 `tmp/m2-02-quota-busy.json` 为准。
 
 **M2-04 的 Relay 收敛。** 强杀发生在 Outbox 已被领取之后，B 必须等 `claim_until` 到期才能回收。65 秒领取窗口加 15 秒 Relay 租约，实测 71.17 秒重新发布，处于 90 秒收敛目标内。重复消息由终态消费账本识别，Broker 投递被 ACK，没有再次启动 Python。
 
@@ -65,13 +66,15 @@
 | 项目 | 结果 |
 | --- | --- |
 | 单元测试 | 403/403 通过 |
-| 集成测试 | 145/145 通过（上一轮 144 + 新增旧 token 导出用例 1） |
-| 全量命令 | `mvn -B -f migration-backend/pom.xml verify -Pmysql-it`，真实 MySQL、RabbitMQ、Redis，退出码 0，日志 `tmp/m2-full-verify4.log` |
+| 集成测试 | 146/146 通过（上一轮 145 + 新增 20 并发配额 reservation 用例 1） |
+| 全量命令 | `mvn -B -f migration-backend/pom.xml verify -Pmysql-it`，真实 MySQL、RabbitMQ、Redis，退出码 0，日志 `tmp/m2-full-verify5.log` |
 | 部署脚本回归 | `Test-SecurityModelStackScripts.ps1` 通过；`Test-M2StartFailureRollback.ps1` 两场景通过，退出码 0 |
 | 初始化保护 | `Test-InitializeSecurityModelDatabaseGuard.ps1` 退出码 0：非空库被两个入口拒绝，哨兵不变，错误端口不落库 |
 | 导出租约 E2E | `tmp/m2-05-lease-recovery.json`，恢复 11.433 秒，旧执行无 `.zip` |
 | M2-06 | `tmp/m2-06-reads-current.json`，40/40，A/B 各 20，1 个哈希 |
-| CI | run [47795846187](https://github.com/1990571096/security_model/actions/runs/47795846187)，head `a88428f`（源码 `46ddcfa`）；python、deployment-scripts、backend、init-scripts、frontend 五个 Job 全绿 |
+| CI | run [47962875564](https://github.com/1990571096/security_model/actions/runs/47962875564)，head `f290708`（源码 `bc8bfbb`，`f290708` 仅增加失败测试注解）；python、deployment-scripts、backend、init-scripts、frontend 五个 Job 全绿 |
+
+新增的 20 并发配额用例在本地连续执行 5 次均通过（`tmp/m2-02-it-repeat-1.log` 至 `-5.log`）。首条 CI `47962013128` 的 backend Job 在 `Verify migration backend` 步失败，当时没有测试明细注解；未改源码重跑 `47962875564` 全绿。`f290708` 增加 surefire/failsafe 摘要注解，后续若复发可直接定位到具体测试。
 
 全量测试前必须停止本机 M2 栈，否则多个 Spring 测试上下文会与本机 API/Worker 共同耗尽 MySQL `max_connections=151`。测试侧 Hikari 已限制为每上下文 4 个连接。
 
@@ -98,14 +101,14 @@
 ## 9. 证据索引
 
 - M2-01：`tmp/m2-01-acceptance2.json`、`tmp/m2-01-02-extra.json`
-- M2-02：`tmp/m2-02-quota2.json`、`tmp/m2-01-02-cancel.json`
+- M2-02：`tmp/m2-02-quota-stress.json`、`tmp/m2-02-quota-busy.json`、`tmp/m2-02-quota2.json`、`tmp/m2-01-02-cancel.json`
 - M2-03：`tmp/m2-03-response-loss.json`
 - M2-04：`tmp/m2-04-duplicate-final.json`、`tmp/m2-04-duplicate-setup.json`、`tmp/m2-04-duplicate-convergence.json`
 - M2-05：`tmp/m2-05-lease-recovery.json`、`tmp/m2-05-lease-recovery.zip`、`tmp/m2-05-a.zip`、`tmp/m2-05-b.zip`
 - M2-06：`tmp/m2-06-reads-current.json`
 - 启动回滚：`tmp/m2-start-failure-rollback.json`
 - 初始化保护：`scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1` 输出、`tmp/m2-init-port3307.log`
-- 复现脚本：`scripts/dev/m2_01_acceptance.py`、`m2_02_quota.py`、`m2_m1_extra_probe.py`、`m2_03_response_loss.py`、`m2_06_reads.py`、`Test-M2StartFailureRollback.ps1`
+- 复现脚本：`scripts/dev/m2_01_acceptance.py`、`m2_02_quota_stress.py`、`m2_02_quota_busy.py`、`m2_02_quota.py`、`m2_m1_extra_probe.py`、`m2_03_response_loss.py`、`m2_06_reads.py`、`Test-M2StartFailureRollback.ps1`
 - 部署：`scripts/dev/Start-SecurityModelMultiInstance.ps1`、`Stop-SecurityModelMultiInstance.ps1`、`m2_lb.py`
 
 

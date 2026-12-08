@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "phase": "M2",
-  "generatedAt": "2026-12-07T18:00:00+08:00",
+  "generatedAt": "2026-12-08T09:40:00+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
-  "gitSha": "46ddcfa",
-  "reviewRound": 2,
+  "gitSha": "bc8bfbb",
+  "reviewRound": 3,
   "stageOutcome": "pending-review",
   "topology": {
     "loadBalancer": "127.0.0.1:31080",
@@ -80,6 +80,39 @@
         },
         "scriptExitCode": 0
       }
+    },
+    {
+      "id": "P1-quota-lock-contention",
+      "summary": "Quota reservation now runs after claim/intent/outbox, holds the global row lock only for the tail of the launch transaction, retries bounded lock waits inside a savepoint, and maps exhaustion to TASK_QUOTA_BUSY/429.",
+      "evidence": [
+        "migration-backend/src/main/java/com/securitymodel/application/task/TaskQuotaLedger.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/PreDefenseTaskCommandService.java",
+        "scripts/dev/m2_02_quota_stress.py",
+        "scripts/dev/m2_02_quota_busy.py",
+        "tmp/m2-02-quota-stress.json",
+        "tmp/m2-02-quota-busy.json"
+      ],
+      "observed": {
+        "accepted": 4,
+        "rejected": 16,
+        "rejectCodes": {
+          "TASK_QUOTA_EXCEEDED": 14,
+          "TASK_USER_QUOTA_EXCEEDED": 2
+        },
+        "maxLatencyMs": 514.1,
+        "clientTimeouts": 0,
+        "internalErrors": 0,
+        "global": 4,
+        "user1": 2,
+        "user4": 2,
+        "failedTaskResidue": 0,
+        "busyProbeStatus": 429,
+        "busyProbeCode": "TASK_QUOTA_BUSY",
+        "busyProbeLatencyMs": 3310.7,
+        "busyProbeTaskStatus": "pending",
+        "capacityAfterCancel": 0,
+        "reservedAfterCancel": 0
+      }
     }
   ],
   "checks": [
@@ -129,45 +162,65 @@
       "outcome": "passed",
       "observed": {
         "accepted": 4,
-        "quotaExceeded": 15,
-        "userQuotaExceeded": 1,
+        "rejected": 16,
+        "rejectCodes": {
+          "TASK_QUOTA_EXCEEDED": 14,
+          "TASK_USER_QUOTA_EXCEEDED": 2
+        },
+        "maxLatencyMs": 514.1,
+        "clientTimeouts": 0,
+        "internalErrors": 0,
         "global": 4,
-        "user1": 3,
-        "user4": 1,
-        "afterCancelGlobal": 3,
-        "afterCancelUser1": 2,
-        "released": 5,
-        "reserved": 3,
-        "restartCapacity": {
-          "global": 2,
-          "user1": 2
+        "user1": 2,
+        "user4": 2,
+        "reservedByOwner": {
+          "1": 2,
+          "4": 2
         },
-        "cancelStorm": {
-          "tasks": 2,
-          "perTaskSuccess": 1,
-          "perTaskInvalid": 19,
-          "capacityAfter": 0
+        "failedTaskStates": "pending with no current_run_id",
+        "failedTaskResidue": {
+          "sys_task_dispatch_intent": 0,
+          "sys_dispatch_outbox": 0,
+          "sys_task_quota_reservation": 0,
+          "sys_gpu_lease": 0
         },
-        "quotaStormObservation": {
+        "busyProbe": {
+          "status": 429,
+          "code": "TASK_QUOTA_BUSY",
+          "latencyMs": 3310.7,
+          "taskStatus": "pending",
+          "residue": 0,
+          "capacity": 0
+        },
+        "afterCancelGlobal": 0,
+        "afterCancelUser1": 0,
+        "afterCancelUser4": 0,
+        "reservedAfterCancel": 0,
+        "historicalBaseline": {
+          "configuration": "global 4 / per-user 3",
           "accepted": 4,
-          "rejected": 16,
-          "clientTimeouts": 11,
-          "internalErrors": 5,
-          "overLimitAccepted": 0,
-          "note": "20 distinct-task start storm on one host; lock wait surfaced as timeout/500, not over-quota"
+          "quotaExceeded": 15,
+          "userQuotaExceeded": 1,
+          "global": 4,
+          "user1": 3,
+          "user4": 1
         }
       },
       "assertions": [
         "cross-instance start never exceeds global or per-user limits",
-        "quota errors use stable codes in the valid baseline run",
-        "cancel releases exactly once",
-        "replayed start adds no reservation",
-        "capacity survives API restart and returns to zero after cancel"
+        "all rejected starts return a stable quota or busy code within the contract time",
+        "no client timeout or INTERNAL_ERROR occurs in the 20-way start storm",
+        "failed starts leave no task, intent, outbox, reservation or GPU-lease residue",
+        "a held global lock returns TASK_QUOTA_BUSY with HTTP 429",
+        "cancel releases exactly once and returns capacity to zero"
       ],
       "evidence": [
+        "tmp/m2-02-quota-stress.json",
+        "tmp/m2-02-quota-busy.json",
         "tmp/m2-02-quota2.json",
         "tmp/m2-01-02-cancel.json",
-        "scripts/dev/m2_02_quota.py"
+        "scripts/dev/m2_02_quota_stress.py",
+        "scripts/dev/m2_02_quota_busy.py"
       ]
     },
     {
@@ -293,27 +346,41 @@
   "testGate": {
     "command": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it",
     "unitTests": 403,
-    "integrationTests": 145,
+    "integrationTests": 146,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
     "exitCode": 0,
-    "log": "tmp/m2-full-verify4.log",
+    "log": "tmp/m2-full-verify5.log",
     "scriptRegression": "scripts/dev/Test-SecurityModelStackScripts.ps1 exit 0",
     "startupRollback": "scripts/dev/Test-M2StartFailureRollback.ps1 passed=true exit 0",
-    "initGuard": "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1 exit 0"
+    "initGuard": "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1 exit 0",
+    "quotaConcurrencyRepeats": {
+      "runs": 5,
+      "passed": 5,
+      "logs": "tmp/m2-02-it-repeat-1.log .. tmp/m2-02-it-repeat-5.log"
+    }
   },
   "ci": {
-    "runId": 47795846187,
-    "headSha": "a88428fcdded7ebdf93d8fdeab636372eebd06f5",
-    "sourceSha": "46ddcfa",
-    "url": "https://github.com/1990571096/security_model/actions/runs/47795846187",
+    "runId": 47962875564,
+    "headSha": "f290708b51354095c2b1fbe6a1ad6fb5296ef804",
+    "sourceSha": "bc8bfbb",
+    "note": "f290708 only adds backend failure annotations; runtime and test sources are from bc8bfbb",
+    "url": "https://github.com/1990571096/security_model/actions/runs/47962875564",
     "jobs": {
       "python": "success",
       "deployment-scripts": "success",
       "backend": "success",
       "init-scripts": "success",
       "frontend": "success"
+    },
+    "failedAttempt": {
+      "runId": 47962013128,
+      "headSha": "bc8bfbb",
+      "job": "backend",
+      "step": "Verify migration backend",
+      "failure": "exit code 1 without test annotation",
+      "rerunSucceeded": true
     }
   },
   "migration": {
