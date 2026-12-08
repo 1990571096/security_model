@@ -254,6 +254,8 @@ class R3ProductionExecutorChainIT {
     private void cleanupCrashWindow() {
         jdbc.update("DELETE FROM sys_task_dispatch_intent WHERE task_id = ?", CRASH_TASK_ID);
         jdbc.update("DELETE FROM sys_pre_defense WHERE task_id = ?", CRASH_TASK_ID);
+        jdbc.update("DELETE FROM sys_task_quota_reservation WHERE task_id = ?", CRASH_TASK_ID);
+        jdbc.update("UPDATE sys_task_quota_capacity SET reserved_count = 0");
         jdbc.update("""
                 UPDATE sys_gpu_lease
                 SET lease_token = NULL, task_id = NULL, run_id = NULL, attempt = NULL,
@@ -444,6 +446,8 @@ class R3ProductionExecutorChainIT {
     private void cleanTask() {
         jdbc.update("DELETE FROM sys_task_dispatch_intent WHERE task_id = ?", TASK_ID);
         jdbc.update("DELETE FROM sys_pre_defense WHERE task_id = ?", TASK_ID);
+        jdbc.update("DELETE FROM sys_task_quota_reservation WHERE task_id = ?", TASK_ID);
+        jdbc.update("UPDATE sys_task_quota_capacity SET reserved_count = 0");
         jdbc.update("""
                 UPDATE sys_gpu_lease
                 SET lease_token = NULL, task_id = NULL, run_id = NULL, attempt = NULL,
