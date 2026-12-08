@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "phase": "M2",
-  "generatedAt": "2026-12-08T12:15:00+08:00",
+  "generatedAt": "2026-12-08T12:20:00+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
   "gitSha": "bd39ca8",
@@ -590,11 +590,11 @@
     }
   },
   "ci": {
-    "runId": 47979086735,
-    "headSha": "6b045358eed9f0d6380f0c1593d7d287fcff25b0",
-    "sourceSha": "6b04535",
-    "note": "source run for the deadlock/pool-exhaustion fix; docs-only commit follows without source changes",
-    "url": "https://github.com/1990571096/security_model/actions/runs/47979086735",
+    "runId": 47984020933,
+    "headSha": "ba7cfa36a001b0cacda32662c79a789b7bc768b8",
+    "sourceSha": "bd39ca8",
+    "note": "five-job CI passed on the source plus evidence-head commit; only documentation metadata follows without source changes",
+    "url": "https://github.com/1990571096/security_model/actions/runs/47984020933",
     "jobs": {
       "python": "success",
       "deployment-scripts": "success",

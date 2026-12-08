@@ -74,7 +74,7 @@
 | 初始化保护 | `Test-InitializeSecurityModelDatabaseGuard.ps1` 退出码 0：非空库被两个入口拒绝，哨兵不变，错误端口不落库 |
 | 导出租约 E2E | `tmp/m2-05-lease-recovery.json`，恢复 11.433 秒，旧执行无 `.zip` |
 | M2-06 | `tmp/m2-06-reads-current.json`，40/40，A/B 各 20，1 个哈希 |
-| CI | 源码 run [47979086735](https://github.com/1990571096/security_model/actions/runs/47979086735)，head `6b04535`（死锁/连接池异常分类、配额锁顺序调整、鉴权查询暂态映射）；python、deployment-scripts、backend、init-scripts、frontend 五个 Job 全绿 |
+| CI | run [47984020933](https://github.com/1990571096/security_model/actions/runs/47984020933)，head `ba7cfa3`（含源码 `bd39ca8`：幂等占位条件删除、业务事务开启阶段标记、commit-ack 丢失分类）；python、deployment-scripts、backend、init-scripts、frontend 五个 Job 全绿 |
 
 新增的 20 并发配额用例在本地连续执行 5 次均通过（`tmp/m2-02-it-repeat-1.log` 至 `-5.log`）。CI 首跑 `47962013128` 与文档轮 `47965040456` 都暴露出同一个取消用例竞态：取消请求可能在 Python 子进程写入 `python-children.json` 之前到达，进程树守卫按保守策略隔离 GPU 槽位，导致 `awaitLeaseReleased` 超时。`94082f9` 让该用例先等待有效的 children 记录再取消；修复后单用例连续 5 次通过（`tmp/m2-cancel-it-fixed-1.log` 至 `-5.log`）。
 
