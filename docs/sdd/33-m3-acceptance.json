@@ -1,0 +1,112 @@
+{
+  "stage": "M3-01",
+  "status": "ready-for-review",
+  "m2AcceptanceBaseline": "94d8851",
+  "developmentStart": "84785a5",
+  "sourceCommit": "f4ba163",
+  "branch": "feature/m3-dual-worker",
+  "generatedAt": "2026-12-08T13:34:51+08:00",
+  "scope": {
+    "included": [
+      "two independent Worker JVMs",
+      "two virtual GPU slots",
+      "two Workers competing for one shared virtual GPU slot",
+      "single-Worker M2 fallback"
+    ],
+    "excluded": [
+      "cross-Worker redelivery",
+      "old-instance write-back after isolation loss",
+      "cancellation propagation",
+      "slot recovery after crash",
+      "real GPU execution",
+      "cross-host high availability"
+    ]
+  },
+  "topology": {
+    "dualSlot": {
+      "workers": [
+        {"id": "worker-m3-w1", "port": 31083, "gpuSlotId": "m3-slot-a", "ownershipLock": "security_model_r4_worker_w1"},
+        {"id": "worker-m3-w2", "port": 31084, "gpuSlotId": "m3-slot-b", "ownershipLock": "security_model_r4_worker_w2"}
+      ]
+    },
+    "sameSlot": {
+      "workers": [
+        {"id": "worker-m3-w1", "port": 31083, "gpuSlotId": "m3-slot-shared", "ownershipLock": "security_model_r4_worker_w1"},
+        {"id": "worker-m3-w2", "port": 31084, "gpuSlotId": "m3-slot-shared", "ownershipLock": "security_model_r4_worker_w2"}
+      ]
+    },
+    "apiPorts": [31081, 31082],
+    "lbPort": 31080,
+    "queue": "unique per run: security-model.m3.dispatch.worker.<stamp>",
+    "quota": {"maxRunningTasks": 10, "maxRunningTasksPerUser": 10},
+    "stub": {"script": "scripts/dev/m3_01_stub.py", "seconds": 3},
+    "gpuBusyRetryDelaySeconds": 1
+  },
+  "checks": [
+    {
+      "id": "M3-01-A",
+      "name": "dual Workers with independent virtual slots run in parallel",
+      "passed": true,
+      "tasks": 6,
+      "allTasksSuccess": true,
+      "everyTaskExactlyOnce": true,
+      "bothWorkersExecuted": true,
+      "peakSlotOccupancy": 2,
+      "peakPerSlot": {"m3-slot-a": 1, "m3-slot-b": 1},
+      "maxOverlapAllFromStub": 2,
+      "firstPairOverlapSeconds": 2.803,
+      "evidence": "tmp/m3-01-dual-slot.json"
+    },
+    {
+      "id": "M3-01-B",
+      "name": "two Workers competing for one virtual slot never overlap",
+      "passed": true,
+      "tasks": 6,
+      "allTasksSuccess": true,
+      "everyTaskExactlyOnce": true,
+      "bothWorkersExecuted": true,
+      "peakSlotOccupancy": 1,
+      "peakPerSlot": {"m3-slot-shared": 1},
+      "maxOverlapAllFromStub": 1,
+      "evidence": "tmp/m3-01-same-slot.json"
+    },
+    {
+      "id": "M3-01-C",
+      "name": "M2 single-Worker launcher remains the fallback",
+      "passed": true,
+      "workers": 1,
+      "topology": "lb + 2 api + 2 relay candidates + 1 worker",
+      "ownershipLock": "security_model_r4_worker_owner",
+      "evidence": ["tmp/m3-m2-fallback-start.log", "tmp/m3-m2-fallback-stop.log"]
+    }
+  ],
+  "postRunDatabase": {
+    "schema": "security_model_r4_m3_20261208b",
+    "m3TasksSuccess": 18,
+    "m3TasksNonSuccess": 0,
+    "activeGpuLeases": 0,
+    "blockedGpuLeases": 0,
+    "unreleasedQuotaReservations": 0
+  },
+  "testGate": {
+    "focused": "DispatchMessageHandlerTest",
+    "fullCommand": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it",
+    "fullLog": "tmp/m3-full-verify4.log",
+    "unitTests": 411,
+    "integrationTests": 147,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "status": "passed-final-source"
+  },
+  "ci": {
+    "status": "pending-source-commit"
+  },
+  "artifacts": [
+    "scripts/dev/Start-SecurityModelM3.ps1",
+    "scripts/dev/m3_01_stub.py",
+    "scripts/dev/m3_01_acceptance.py",
+    "docs/sdd/33-m3-acceptance.md",
+    "docs/sdd/33-m3-acceptance.json"
+  ]
+}
