@@ -22,6 +22,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -77,6 +79,10 @@ class TaskCommandServicePipelineIT {
     private GpuLeaseService gpuLeaseService;
     @Autowired
     private RequestIdempotencyService idempotencyService;
+    @Autowired
+    private TaskQuotaLedger quotaLedger;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
     @SpyBean
     private ExecutionFingerprintService fingerprintService;
     @MockBean
@@ -164,6 +170,67 @@ class TaskCommandServicePipelineIT {
                 "SELECT COUNT(*) FROM sys_task_dispatch_intent WHERE task_id = ?", Integer.class, TASK_ID));
         verify(executor, timeout(5000).times(1)).runPreDefense(any());
         verify(executor, never()).cancelPreDefense(any(Long.class), any());
+    }
+
+    @Test
+    void twentyConcurrentReservationsNeverExceedGlobalOrUserQuota() throws Exception {
+        jdbc.update("DELETE FROM sys_task_quota_reservation");
+        jdbc.update("UPDATE sys_task_quota_capacity SET reserved_count = 0");
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        ExecutorService pool = Executors.newFixedThreadPool(20);
+        List<Future<String>> outcomes = new java.util.ArrayList<>();
+        try {
+            for (int index = 0; index < 20; index++) {
+                long taskId = 50_000_000L + index;
+                long ownerId = index < 10 ? 1L : 4L;
+                String runId = "quota-race-" + index;
+                outcomes.add(pool.submit(() -> {
+                    try {
+                        transaction.executeWithoutResult(status -> quotaLedger.reserve(
+                                taskId, runId, 1, ownerId, 4, 2));
+                        return "reserved";
+                    } catch (TaskCommandException exception) {
+                        return exception.getCode();
+                    }
+                }));
+            }
+            int reserved = 0;
+            for (Future<String> outcome : outcomes) {
+                String result = outcome.get(15, TimeUnit.SECONDS);
+                if ("reserved".equals(result)) {
+                    reserved++;
+                } else {
+                    assertTrue(List.of("TASK_QUOTA_EXCEEDED", "TASK_USER_QUOTA_EXCEEDED",
+                            "TASK_QUOTA_BUSY").contains(result), "unexpected code=" + result);
+                }
+            }
+            assertEquals(4, reserved);
+            assertEquals(4, jdbc.queryForObject(
+                    "SELECT reserved_count FROM sys_task_quota_capacity WHERE scope_key='global'",
+                    Integer.class));
+            assertEquals(2, jdbc.queryForObject(
+                    "SELECT reserved_count FROM sys_task_quota_capacity WHERE scope_key='user:1'",
+                    Integer.class));
+            assertEquals(2, jdbc.queryForObject(
+                    "SELECT reserved_count FROM sys_task_quota_capacity WHERE scope_key='user:4'",
+                    Integer.class));
+            assertEquals(4, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM sys_task_quota_reservation WHERE status='reserved'",
+                    Integer.class));
+
+            for (int index = 0; index < 20; index++) {
+                long taskId = 50_000_000L + index;
+                quotaLedger.release(taskId, "quota-race-" + index, 1, "TEST_TERMINAL");
+            }
+            assertEquals(0, jdbc.queryForObject(
+                    "SELECT reserved_count FROM sys_task_quota_capacity WHERE scope_key='global'",
+                    Integer.class));
+            assertEquals(0, jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM sys_task_quota_reservation WHERE status='reserved'",
+                    Integer.class));
+        } finally {
+            pool.shutdownNow();
+        }
     }
 
     @Test

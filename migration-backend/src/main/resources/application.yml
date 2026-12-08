@@ -14,6 +14,13 @@ spring:
     username: ${DB_USER:root}
     password: ${DB_PWD:}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      # Concurrent start/retry requests each hold a connection for the launch transaction.
+      # Keep the pool above the per-API concurrency target so lock contention, not connection
+      # starvation, is the only remaining admission gate.
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:24}
+      minimum-idle: ${DB_POOL_MIN_IDLE:4}
+      connection-timeout: ${DB_CONNECTION_TIMEOUT_MS:3000}
   data:
     redis:
       host: ${REDIS_HOST:localhost}

@@ -84,6 +84,7 @@ class PreDefenseTaskCommandServiceTest {
         readinessGate.markReady();
 
         when(taskMapper.selectList(any())).thenReturn(List.of());
+        when(taskMapper.updateExecutionSnapshotForRun(any(), any(), any(), any())).thenReturn(1);
         when(resourceQueryService.findDataset(1L)).thenReturn(dataset());
         when(resourceQueryService.findAlgorithm(2L)).thenReturn(algorithm());
         when(resourceQueryService.findDatasetAuthoritative(1L)).thenReturn(dataset());

@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.mapper.BaseMapper;
 import com.securitymodel.domain.task.TaskQuotaReservation;
 import org.apache.ibatis.annotations.Insert;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Options;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
@@ -14,6 +15,7 @@ import java.util.List;
 @Mapper
 public interface TaskQuotaMapper extends BaseMapper<TaskQuotaReservation> {
 
+    @Options(timeout = 1)
     @Insert("""
             INSERT INTO sys_task_quota_capacity (scope_key, reserved_count, updated_at)
             VALUES (#{scopeKey}, 0, NOW())
@@ -21,6 +23,7 @@ public interface TaskQuotaMapper extends BaseMapper<TaskQuotaReservation> {
             """)
     int ensureCapacity(@Param("scopeKey") String scopeKey);
 
+    @Options(timeout = 1)
     @Select("""
             SELECT reserved_count FROM sys_task_quota_capacity
             WHERE scope_key = #{scopeKey}
@@ -28,6 +31,7 @@ public interface TaskQuotaMapper extends BaseMapper<TaskQuotaReservation> {
             """)
     Integer lockCapacity(@Param("scopeKey") String scopeKey);
 
+    @Options(timeout = 1)
     @Update("""
             UPDATE sys_task_quota_capacity
             SET reserved_count = reserved_count + 1, updated_at = NOW()
@@ -42,6 +46,7 @@ public interface TaskQuotaMapper extends BaseMapper<TaskQuotaReservation> {
             """)
     int releaseCapacity(@Param("scopeKey") String scopeKey);
 
+    @Options(timeout = 1)
     @Insert("""
             INSERT IGNORE INTO sys_task_quota_reservation
               (task_id, run_id, attempt, owner_user_id, status, created_at)

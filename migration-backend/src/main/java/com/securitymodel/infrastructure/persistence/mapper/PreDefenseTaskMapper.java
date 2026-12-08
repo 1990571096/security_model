@@ -92,6 +92,25 @@ public interface PreDefenseTaskMapper extends BaseMapper<PreDefenseTask> {
             @Param("startTime") LocalDateTime startTime,
             @Param("executionSnapshot") String executionSnapshot);
 
+    /**
+     * Writes the final snapshot after the durable quota reservation. Conditional on the run
+     * identity so a stale launch cannot overwrite a newer attempt.
+     */
+    @Update("""
+            UPDATE sys_pre_defense
+            SET execution_snapshot = #{executionSnapshot},
+                update_time = NOW()
+            WHERE task_id = #{taskId}
+              AND current_run_id = #{runId}
+              AND current_attempt = #{attempt}
+              AND status = 'running'
+            """)
+    int updateExecutionSnapshotForRun(
+            @Param("taskId") Long taskId,
+            @Param("runId") String runId,
+            @Param("attempt") Integer attempt,
+            @Param("executionSnapshot") String executionSnapshot);
+
     @Update("""
             UPDATE sys_pre_defense
             SET progress = #{progress},

@@ -96,9 +96,35 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleTaskCommand(
             TaskCommandException exception,
             HttpServletRequest request) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
-                "code", exception.getCode() == null ? "TASK_COMMAND_INVALID" : exception.getCode(),
+        String code = exception.getCode() == null ? "TASK_COMMAND_INVALID" : exception.getCode();
+        HttpStatus status = "TASK_QUOTA_BUSY".equals(code)
+                ? HttpStatus.TOO_MANY_REQUESTS
+                : HttpStatus.BAD_REQUEST;
+        return ResponseEntity.status(status).body(Map.of(
+                "code", code,
                 "message", exception.getMessage(),
+                "path", request.getRequestURI(),
+                "timestamp", OffsetDateTime.now().toString()
+        ));
+    }
+
+    /**
+     * A saturated pool or an uncaught lock timeout is a transient capacity condition, not a
+     * client error. Return a stable busy code so callers can back off instead of surfacing 500.
+     */
+    @ExceptionHandler({
+            org.springframework.dao.CannotAcquireLockException.class,
+            org.springframework.dao.QueryTimeoutException.class,
+            org.springframework.jdbc.CannotGetJdbcConnectionException.class
+    })
+    public ResponseEntity<Map<String, Object>> handleTransientDatabase(
+            RuntimeException exception,
+            HttpServletRequest request) {
+        log.warn("Transient database capacity failure: {} {}: {}",
+                request.getMethod(), request.getRequestURI(), exception.toString());
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+                "code", "TASK_QUOTA_BUSY",
+                "message", "服务繁忙，请稍后重试",
                 "path", request.getRequestURI(),
                 "timestamp", OffsetDateTime.now().toString()
         ));

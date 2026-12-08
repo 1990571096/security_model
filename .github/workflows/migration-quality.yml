@@ -89,6 +89,8 @@ jobs:
           python-version: "3.11"
       - name: Run adapter tests
         run: python -m unittest discover -s algorithm-runtime/vab/tests -v
+      - name: Parse M2 quota probes
+        run: python -m py_compile scripts/dev/m2_02_quota_stress.py scripts/dev/m2_02_quota_busy.py
 
   init-scripts:
     runs-on: ubuntu-latest
