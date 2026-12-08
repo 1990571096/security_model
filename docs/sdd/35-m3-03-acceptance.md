@@ -1,6 +1,6 @@
 # M3-03 单 Worker 失联恢复验收
 
-- 状态：**待复审（2026-12-08）**
+- 状态：**已签收（2026-12-08）；签收基线 `e421611`（实现 `ddbaf47`）**
 - 验收日期：2026-12-08（Asia/Shanghai）
 - 分支：`feature/m3-dual-worker`
 - 签收基线：M3-02 `443d5dc`（签收记录 `ae32dc3`）
@@ -144,14 +144,14 @@ $env:M3_OUT = '.\tmp\m3-03-acceptance-final.json'
 ### 6.5 一次执行、无隐式重试、显式终态
 
 - 任务 A 的 run `4e735edd…` 在所有 Worker 的 marker 中只有 1 条 `start`，没有任何其它任务复用它；`attempt` 恒为 1。
-- 跨 Worker 重投路径可追溯：W2 在 17:29:51 把同一 `messageId 4b69324d…` 发布到 `.120s`（当时租约仍存活 → M3-02 延后语义），该副本 120 秒后到达时租约已释放，走 SUBMITTING 非存活分支 → 先隔离槽位再显式收敛为失败（`DISPATCH_UNCERTAIN_RECOVERY`），账本 `terminal/failed`，未再启动 Python。
+- 跨 Worker 重投路径可追溯：W2 在 17:29:51 把同一 `messageId 4b69324d…` 发布到 `.120s`（当时租约仍存活 → M3-02 延后语义），该副本 120 秒后到达时租约已释放，走 SUBMITTING 非存活分支 → 先尝试隔离该轮仍未释放的租约（此例到达时旧租约已释放，隔离 0 行），再显式收敛为失败（`DISPATCH_UNCERTAIN_RECOVERY`），账本 `terminal/failed`，未再启动 Python。
 - 证据：`checks.pythonAStartedOnce`、`checks.noImplicitReplayOfA`、`checks.taskAConvergedExplicitlyFailed`、`messageTrace`、`taskAFailureCode`。
 
 ### 6.6 按复审阻断口径逐项对应
 
 | 阻断口径 | 实测结论 | 证据 |
 | --- | --- | --- |
-| 重复执行 | 未发生：任务 A 全程 1 次 Python 启动，`attempt` 恒为 1；重投副本到达时先隔离后显式失败，不再启动 | `checks.pythonAStartedOnce`、`checks.noImplicitReplayOfA` |
+| 重复执行 | 未发生：任务 A 全程 1 次 Python 启动，`attempt` 恒为 1；重投副本到达时先尝试隔离未释放租约、再显式失败，不再启动 | `checks.pythonAStartedOnce`、`checks.noImplicitReplayOfA` |
 | 陈旧写入成功 | 未发生：旧 token 的进度/终态/失败/释放全部 0 行，同谓词用当前 token 命中 1 | `checks.staleWritebackAffectsZeroRows`、`checks.currentTokenFenceNotEmpty` |
 | 槽位提前复用 | 未发生：断链期间槽位快照与断链前逐字段一致；释放只在进程退出之后 | `checks.slotAHeldWhileOldPythonAlive`、`checks.oldPythonExitedBeforeRelease` |
 | 健康 Worker 无法继续处理 | 未发生：断链期间 W2 用自槽完成新任务，恢复后两槽并行各完成一条 | `checks.healthyWorkerCompletedNewTask`、`checks.bothNewTasksSucceeded` |
@@ -161,7 +161,7 @@ $env:M3_OUT = '.\tmp\m3-03-acceptance-final.json'
 
 - 围栏写回：`PreDefenseTaskMapper` 新增 `updateRunningProgressFenced` / `finishWithResultForAttemptFenced` / `failBeforeExecutionFenced`，均要求 `sys_gpu_lease` 中该槽仍由同一 `lease_token` 持有、未释放、未隔离且未过期；`PythonLddTaskExecutor.updateProgress/finish` 在有 token 时改用围栏方法，0 行只记录「陈旧写回被拒绝」。
 - 失联语义拆分：`GpuLeaseHeartbeat` 重写——数据库不可达 → 保留进程 + 标记归属未证明（`unprovenLeases()` 供运维查看）；数据库可达但续期 0 行 → 取消进程并用围栏写回收敛，0 行即证明「已失去租约」。
-- 跨槽重复执行防护：`GpuLeaseMapper.findUnreleasedByRun/blockByRun` + `GpuLeaseService.quarantineUnprovenRun`；`TaskDispatchCoordinator.consume` 在 claim 前先查「该轮是否仍有未释放租约」，命中则隔离槽位并返回 `GPU_LEASE_EXPIRED`（BUSY），不推进意图；`DispatchMessageHandler` 的 SUBMITTING 非存活分支先隔离再收敛。
+- 跨槽重复执行防护：`GpuLeaseMapper.findUnreleasedByRun/blockByRun` + `GpuLeaseService.quarantineUnprovenRun`；`TaskDispatchCoordinator.consume` 在 claim 前先查「该轮是否仍有未释放租约」，命中则隔离该轮未释放租约并返回 `GPU_LEASE_EXPIRED`（BUSY），不推进意图；`DispatchMessageHandler` 的 SUBMITTING 非存活分支先尝试隔离未释放租约、再收敛。
 - 部署通道：`Start-SecurityModelStack.ps1` 与 `Start-SecurityModelM3.ps1` 增加租约 TTL、租约心跳、隔离探测、归属心跳与「仅 W1 的数据库端口」参数；新增 `scripts/dev/m3_mysql_proxy.py`、`scripts/dev/m3_03_acceptance.py`。
 
 ## 8. 测试与 CI
