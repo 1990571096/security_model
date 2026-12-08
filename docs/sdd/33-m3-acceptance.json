@@ -4,9 +4,9 @@
   "m2AcceptanceBaseline": "94d8851",
   "developmentStart": "84785a5",
   "previousReviewHead": "002e441",
-  "sourceCommit": "1f61a0361c2b460307c08c475af14ea5d0e943e8",
+  "sourceCommit": "bf8c04cb819f3101fe4221a15a0f5f93b3aa33f6",
   "branch": "feature/m3-dual-worker",
-  "generatedAt": "2026-12-08T15:22:05+08:00",
+  "generatedAt": "2026-12-08T15:28:00+08:00",
   "scope": {
     "included": [
       "two independent Worker JVMs",
@@ -267,13 +267,14 @@
     "errors": 0,
     "skipped": 0,
     "status": "passed",
-    "finishedAt": "2026-12-08T14:53:02+08:00"
+    "finishedAt": "2026-12-08T14:53:02+08:00",
+    "note": "本轮只改 Python/PowerShell 验收与门禁脚本，Java 全量门禁沿用上一轮 411 单测 + 148 集成测试结果；定向脚本回归见 tmp/m3-draincheck-script-tests.log。"
   },
   "ci": {
     "status": "success",
-    "runId": 48006813694,
-    "headSha": "1f61a0361c2b460307c08c475af14ea5d0e943e8",
-    "url": "https://github.com/1990571096/security_model/actions/runs/48006813694",
+    "runId": 48010324942,
+    "headSha": "bf8c04cb819f3101fe4221a15a0f5f93b3aa33f6",
+    "url": "https://github.com/1990571096/security_model/actions/runs/48010324942",
     "jobs": {
       "python": "success",
       "deployment-scripts": "success",

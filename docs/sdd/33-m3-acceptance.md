@@ -3,7 +3,7 @@
 - 状态：**回退采样与 `.1s` DrainCheck 修复后待复审；未签收，M3-02 未启动**
 - 验收日期：2026-12-08（Asia/Shanghai）
 - M2 签收基线：`94d8851`；M3 开发起点：`84785a5`；上一轮复审头：`002e441`
-- 上一轮源码提交：`1f61a03`；本轮修改为脚本和验收文档，最终提交见第 8 节
+- 上一轮源码提交：`1f61a03`；本轮修复提交：`bf8c04c`；文档提交见仓库当前头
 - 分支：`feature/m3-dual-worker`
 - 范围：只验证双 Worker、双虚拟槽、同槽竞争与单 Worker 回退；不验证跨 Worker 重投、失联旧实例写回、取消传播、槽位恢复和真实 GPU
 
@@ -173,7 +173,7 @@ BUILD SUCCESS
 
 ## 8. CI 结果
 
-源码提交 `1f61a03` 触发的 Migration Quality（run `48006813694`）已完成，五个 Job 全部成功：
+修复提交 `bf8c04c` 触发的 Migration Quality（run `48010324942`）已完成，五个 Job 全部成功：
 
 | Job | 结果 |
 | --- | --- |
@@ -183,7 +183,9 @@ BUILD SUCCESS
 | init-scripts | success |
 | deployment-scripts | success |
 
-运行页：`https://github.com/1990571096/security_model/actions/runs/48006813694`。
+运行页：`https://github.com/1990571096/security_model/actions/runs/48010324942`。
+
+本轮只修改 Python/PowerShell 验收与门禁脚本，未改 Java 业务代码；411 单测 + 148 集成测试沿用上一轮 `tmp/m3-fix-verify.log`。最终文档提交会再触发一次同一工作流，结论以仓库当前头的 Actions 记录为准。
 
 ## 9. 限制与未覆盖项
 
