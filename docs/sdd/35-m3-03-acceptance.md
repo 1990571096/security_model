@@ -147,6 +147,16 @@ $env:M3_OUT = '.\tmp\m3-03-acceptance-final.json'
 - 跨 Worker 重投路径可追溯：W2 在 17:29:51 把同一 `messageId 4b69324d…` 发布到 `.120s`（当时租约仍存活 → M3-02 延后语义），该副本 120 秒后到达时租约已释放，走 SUBMITTING 非存活分支 → 先隔离槽位再显式收敛为失败（`DISPATCH_UNCERTAIN_RECOVERY`），账本 `terminal/failed`，未再启动 Python。
 - 证据：`checks.pythonAStartedOnce`、`checks.noImplicitReplayOfA`、`checks.taskAConvergedExplicitlyFailed`、`messageTrace`、`taskAFailureCode`。
 
+### 6.6 按复审阻断口径逐项对应
+
+| 阻断口径 | 实测结论 | 证据 |
+| --- | --- | --- |
+| 重复执行 | 未发生：任务 A 全程 1 次 Python 启动，`attempt` 恒为 1；重投副本到达时先隔离后显式失败，不再启动 | `checks.pythonAStartedOnce`、`checks.noImplicitReplayOfA` |
+| 陈旧写入成功 | 未发生：旧 token 的进度/终态/失败/释放全部 0 行，同谓词用当前 token 命中 1 | `checks.staleWritebackAffectsZeroRows`、`checks.currentTokenFenceNotEmpty` |
+| 槽位提前复用 | 未发生：断链期间槽位快照与断链前逐字段一致；释放只在进程退出之后 | `checks.slotAHeldWhileOldPythonAlive`、`checks.oldPythonExitedBeforeRelease` |
+| 健康 Worker 无法继续处理 | 未发生：断链期间 W2 用自槽完成新任务，恢复后两槽并行各完成一条 | `checks.healthyWorkerCompletedNewTask`、`checks.bothNewTasksSucceeded` |
+| 足以改变结论的证据缺口 | 无：断链/恢复时刻有代理事件流，进程存活有 pid + end marker，槽位有前后快照，写回有行数，收敛有账本与终态 | `proxyEvents`、`pythonStarts`、`leaseBeforeCut`/`leaseDuringOutageSlotA`/`leaseReacquired`、`staleWriteback`、`taskAFinal`/`taskAConsumption` |
+
 ## 7. 代码改动
 
 - 围栏写回：`PreDefenseTaskMapper` 新增 `updateRunningProgressFenced` / `finishWithResultForAttemptFenced` / `failBeforeExecutionFenced`，均要求 `sys_gpu_lease` 中该槽仍由同一 `lease_token` 持有、未释放、未隔离且未过期；`PythonLddTaskExecutor.updateProgress/finish` 在有 token 时改用围栏方法，0 行只记录「陈旧写回被拒绝」。
@@ -159,7 +169,7 @@ $env:M3_OUT = '.\tmp\m3-03-acceptance-final.json'
 - 定向单测：`GpuLeaseHeartbeatTest`（5）、`DispatchMessageHandlerTest`（20）、`TaskDispatchCoordinatorTest`（14）全绿，覆盖「数据库不可达保留进程」「续期 0 行取消 + 围栏收敛」「未释放租约拒绝启动并隔离」「隔离先于收敛」。
 - 全量后端单测：`417` 项，`0` 失败、`0` 错误、`0` 跳过。
 - 后端集成测试：`148` 项，`0` 失败、`0` 错误；其中 `12` 项因本机未在默认端口提供 Redis / RabbitMQ 而按条件跳过（`KnowledgeVectorStoreRedisIT` 3、`KnowledgeRetrievalMySqlIT` 3、`ResourceCatalogCacheRedisIT` 1、`DispatchConfigBoundaryRabbitIT` 2、`RabbitDispatchBrokerIT` 2、`RabbitConfirmDelayIT` 1）。M3-03 涉及的围栏写回、租约心跳、调度守卫用例全部实际执行并通过。
-- CI：`CI_RUNS`。
+- CI：`6e2ea81` 的 run `48031234737`（5 个 Job 全绿：`init-scripts`/`backend`/`python`/`deployment-scripts`/`frontend`；两次提交同批推送，CI 在头提交上执行，包含实现提交 `ddbaf47` 的完整改动）。
 
 ## 9. 证据文件
 
