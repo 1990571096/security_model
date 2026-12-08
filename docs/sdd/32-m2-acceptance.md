@@ -4,7 +4,7 @@
 - 状态：**M2-01 至 M2-06 已按第三轮评审意见复验，待复审签收**
 - 验收日期：2026-12-08（Asia/Shanghai）
 - M1 签收基线：源码 `2e4b7da`，验收文档 `6951a0b`
-- 上一轮 M2 源码：`46ddcfa`；本轮源码 `bc8bfbb`，CI 诊断提交 `f290708`
+- 上一轮 M2 源码：`46ddcfa`；本轮源码 `bc8bfbb`，取消用例同步 `94082f9`，CI 诊断提交 `f290708`
 - 机器可读清单：[32-m2-acceptance.json](32-m2-acceptance.json)
 
 ## 1. 版本与拓扑
@@ -12,7 +12,7 @@
 | 项目 | 值 |
 | --- | --- |
 | 分支 | `feature/r3-dispatch-idempotency` |
-| 本轮修复提交 | 源码 `bc8bfbb`；CI 诊断 `f290708` |
+| 本轮修复提交 | 源码 `bc8bfbb`，取消用例同步 `94082f9`；CI 诊断 `f290708` |
 | M1 源码 | `2e4b7dac4237b11f3e093244a47d12c0d251d270` |
 | 负载均衡 | `127.0.0.1:31080`，轮询 A/B，主动健康检查 |
 | API A | `127.0.0.1:31081`，`instanceId=api-a` |
@@ -67,14 +67,14 @@
 | --- | --- |
 | 单元测试 | 403/403 通过 |
 | 集成测试 | 146/146 通过（上一轮 145 + 新增 20 并发配额 reservation 用例 1） |
-| 全量命令 | `mvn -B -f migration-backend/pom.xml verify -Pmysql-it`，真实 MySQL、RabbitMQ、Redis，退出码 0，日志 `tmp/m2-full-verify5.log` |
+| 全量命令 | `mvn -B -f migration-backend/pom.xml verify -Pmysql-it`，真实 MySQL、RabbitMQ、Redis，退出码 0，日志 `tmp/m2-full-verify8.log` |
 | 部署脚本回归 | `Test-SecurityModelStackScripts.ps1` 通过；`Test-M2StartFailureRollback.ps1` 两场景通过，退出码 0 |
 | 初始化保护 | `Test-InitializeSecurityModelDatabaseGuard.ps1` 退出码 0：非空库被两个入口拒绝，哨兵不变，错误端口不落库 |
 | 导出租约 E2E | `tmp/m2-05-lease-recovery.json`，恢复 11.433 秒，旧执行无 `.zip` |
 | M2-06 | `tmp/m2-06-reads-current.json`，40/40，A/B 各 20，1 个哈希 |
-| CI | run [47962875564](https://github.com/1990571096/security_model/actions/runs/47962875564)，head `f290708`（源码 `bc8bfbb`，`f290708` 仅增加失败测试注解）；python、deployment-scripts、backend、init-scripts、frontend 五个 Job 全绿 |
+| CI | run [47968650904](https://github.com/1990571096/security_model/actions/runs/47968650904)，head `94082f9`（含源码 `bc8bfbb`、取消用例同步与 `f290708` 诊断）；python、deployment-scripts、backend、init-scripts、frontend 五个 Job 全绿 |
 
-新增的 20 并发配额用例在本地连续执行 5 次均通过（`tmp/m2-02-it-repeat-1.log` 至 `-5.log`）。首条 CI `47962013128` 的 backend Job 在 `Verify migration backend` 步失败，当时没有测试明细注解；未改源码重跑 `47962875564` 全绿。`f290708` 增加 surefire/failsafe 摘要注解，后续若复发可直接定位到具体测试。
+新增的 20 并发配额用例在本地连续执行 5 次均通过（`tmp/m2-02-it-repeat-1.log` 至 `-5.log`）。CI 首跑 `47962013128` 与文档轮 `47965040456` 都暴露出同一个取消用例竞态：取消请求可能在 Python 子进程写入 `python-children.json` 之前到达，进程树守卫按保守策略隔离 GPU 槽位，导致 `awaitLeaseReleased` 超时。`94082f9` 让该用例先等待有效的 children 记录再取消；修复后单用例连续 5 次通过（`tmp/m2-cancel-it-fixed-1.log` 至 `-5.log`），全量 403 单测 + 146 集成测试零失败、零跳过。`f290708` 保留失败测试注解步骤，后续若再出现 backend 失败可直接定位具体测试。
 
 全量测试前必须停止本机 M2 栈，否则多个 Spring 测试上下文会与本机 API/Worker 共同耗尽 MySQL `max_connections=151`。测试侧 Hikari 已限制为每上下文 4 个连接。
 

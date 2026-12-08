@@ -4,7 +4,7 @@
   "generatedAt": "2026-12-08T09:40:00+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
-  "gitSha": "bc8bfbb",
+  "gitSha": "94082f9",
   "reviewRound": 3,
   "stageOutcome": "pending-review",
   "topology": {
@@ -112,6 +112,25 @@
         "busyProbeTaskStatus": "pending",
         "capacityAfterCancel": 0,
         "reservedAfterCancel": 0
+      }
+    },
+    {
+      "id": "P1-ci-cancel-test-sync",
+      "summary": "The cancellation integration test now waits for a valid python-children.json before canceling, removing the race between cancel and the child's first process-tree record.",
+      "evidence": [
+        "migration-backend/src/test/java/com/securitymodel/application/task/R3ProductionExecutorChainIT.java",
+        "tmp/m2-cancel-it-fixed-1.log",
+        "tmp/m2-cancel-it-fixed-5.log",
+        "tmp/m2-full-verify8.log"
+      ],
+      "observed": {
+        "singleTestRepeats": 5,
+        "singleTestPassed": 5,
+        "fullUnitTests": 403,
+        "fullIntegrationTests": 146,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
       }
     }
   ],
@@ -351,7 +370,7 @@
     "errors": 0,
     "skipped": 0,
     "exitCode": 0,
-    "log": "tmp/m2-full-verify5.log",
+    "log": "tmp/m2-full-verify8.log",
     "scriptRegression": "scripts/dev/Test-SecurityModelStackScripts.ps1 exit 0",
     "startupRollback": "scripts/dev/Test-M2StartFailureRollback.ps1 passed=true exit 0",
     "initGuard": "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1 exit 0",
@@ -359,14 +378,19 @@
       "runs": 5,
       "passed": 5,
       "logs": "tmp/m2-02-it-repeat-1.log .. tmp/m2-02-it-repeat-5.log"
+    },
+    "cancelTestRepeats": {
+      "runs": 5,
+      "passed": 5,
+      "logs": "tmp/m2-cancel-it-fixed-1.log .. tmp/m2-cancel-it-fixed-5.log"
     }
   },
   "ci": {
-    "runId": 47962875564,
-    "headSha": "f290708b51354095c2b1fbe6a1ad6fb5296ef804",
-    "sourceSha": "bc8bfbb",
-    "note": "f290708 only adds backend failure annotations; runtime and test sources are from bc8bfbb",
-    "url": "https://github.com/1990571096/security_model/actions/runs/47962875564",
+    "runId": 47968650904,
+    "headSha": "94082f996bb3f8890e48b3c9bfea42ac88168030",
+    "sourceSha": "94082f9",
+    "note": "includes bc8bfbb quota fix, f290708 CI annotations, and 94082f9 cancellation-test synchronization",
+    "url": "https://github.com/1990571096/security_model/actions/runs/47968650904",
     "jobs": {
       "python": "success",
       "deployment-scripts": "success",
@@ -374,14 +398,24 @@
       "init-scripts": "success",
       "frontend": "success"
     },
-    "failedAttempt": {
-      "runId": 47962013128,
-      "headSha": "bc8bfbb",
-      "job": "backend",
-      "step": "Verify migration backend",
-      "failure": "exit code 1 without test annotation",
-      "rerunSucceeded": true
-    }
+    "failedAttempts": [
+      {
+        "runId": 47962013128,
+        "headSha": "bc8bfbb",
+        "job": "backend",
+        "step": "Verify migration backend",
+        "failure": "flaky cancellation IT before annotations",
+        "resolvedBy": "94082f9"
+      },
+      {
+        "runId": 47965040456,
+        "headSha": "96aed75",
+        "job": "backend",
+        "step": "Verify migration backend",
+        "failure": "R3ProductionExecutorChainIT.cancelStopsTheRealChildAndDoesNotLeaveARecoverableIntent lease not released",
+        "resolvedBy": "94082f9"
+      }
+    ]
   },
   "migration": {
     "script": "sql/security_model_m2_multi_instance.sql",
