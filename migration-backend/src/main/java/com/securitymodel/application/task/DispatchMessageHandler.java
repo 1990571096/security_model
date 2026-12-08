@@ -39,6 +39,7 @@ public class DispatchMessageHandler {
     private final TaskDispatchCoordinator dispatchCoordinator;
     private final PreDefenseTaskMapper taskMapper;
     private final AttemptProcessRegistry processRegistry;
+    private final GpuLeaseService gpuLeaseService;
     private final DispatchTransport transport;
     private final ObjectMapper objectMapper;
     private final DispatchMetrics metrics;
@@ -55,6 +56,7 @@ public class DispatchMessageHandler {
             TaskDispatchCoordinator dispatchCoordinator,
             PreDefenseTaskMapper taskMapper,
             AttemptProcessRegistry processRegistry,
+            GpuLeaseService gpuLeaseService,
             DispatchTransport transport,
             ObjectMapper objectMapper,
             DispatchMetrics metrics,
@@ -70,6 +72,7 @@ public class DispatchMessageHandler {
         this.dispatchCoordinator = dispatchCoordinator;
         this.taskMapper = taskMapper;
         this.processRegistry = processRegistry;
+        this.gpuLeaseService = gpuLeaseService;
         this.transport = transport;
         this.objectMapper = objectMapper;
         this.metrics = metrics;
@@ -162,8 +165,24 @@ public class DispatchMessageHandler {
             return terminal(event, claimToken, DispatchConsumption.OUTCOME_STALE,
                     "DISPATCH_INTENT_MISSING");
         }
-        if (TaskDispatchIntent.SUBMITTING.equals(intent.getStatus())
-                || TaskDispatchIntent.SUBMITTED.equals(intent.getStatus())
+        if (TaskDispatchIntent.SUBMITTING.equals(intent.getStatus())) {
+            if (processRegistry.isLocallyAccepted(event.taskId(), event.runId(), event.attempt())) {
+                return deferLocalAccepted(event, payloadJson, retryCount, claimToken);
+            }
+            // Cross-worker redelivery while the original Worker may still be executing. The
+            // run's GPU lease is the durable "still alive" signal: defer settlement with the
+            // same retryCount (no implicit retry round) instead of converging to failure while
+            // the trusted Python result has not been produced yet.
+            if (gpuLeaseService.isExecutionOwnedByLiveWorker(event.taskId(), event.runId(),
+                    LocalDateTime.now())) {
+                return deferRemoteExecution(event, payloadJson, retryCount, claimToken);
+            }
+            dispatchCoordinator.failAndAbandonWorkerAttempt(event.taskId(), event.runId(), event.attempt(),
+                    "DISPATCH_UNCERTAIN_RECOVERY",
+                    "消费重投时无本地执行归属，无法确认执行结果，按失败收敛并请用户重试");
+            return settle(event, claimToken, taskMapper.selectById(event.taskId()), "DISPATCH_UNCERTAIN_RECOVERY");
+        }
+        if (TaskDispatchIntent.SUBMITTED.equals(intent.getStatus())
                 || TaskDispatchIntent.ABANDONED.equals(intent.getStatus())) {
             if (processRegistry.isLocallyAccepted(event.taskId(), event.runId(), event.attempt())) {
                 return deferLocalAccepted(event, payloadJson, retryCount, claimToken);
@@ -229,6 +248,22 @@ public class DispatchMessageHandler {
             return Action.ACK;
         }
         return publishDelayed(event, "DISPATCH_ALREADY_RUNNING_LOCAL",
+                () -> transport.publishRetryAfter(event, payloadJson, retryCount, 120));
+    }
+
+    private Action deferRemoteExecution(DispatchEvent event, String payloadJson, int retryCount,
+                                        String claimToken) {
+        boolean released;
+        try {
+            released = consumptionService.releaseForRetry(event.messageId(), claimToken,
+                    "DISPATCH_EXECUTION_ALIVE_REMOTE", LocalDateTime.now());
+        } catch (DataAccessException exception) {
+            return retryBrokerOnly(event, payloadJson, retryCount, "WORKER_DB_ERROR");
+        }
+        if (!released) {
+            return Action.ACK;
+        }
+        return publishDelayed(event, "DISPATCH_EXECUTION_ALIVE_REMOTE",
                 () -> transport.publishRetryAfter(event, payloadJson, retryCount, 120));
     }
 

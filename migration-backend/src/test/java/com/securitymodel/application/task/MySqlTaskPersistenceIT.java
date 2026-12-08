@@ -1393,7 +1393,8 @@ class MySqlTaskPersistenceIT {
 
     @Test
     void consumptionLedgerIsIdempotent() {
-        TaskDispatchConsumptionService service = new TaskDispatchConsumptionService(consumptionMapper);
+        TaskDispatchConsumptionService service = new TaskDispatchConsumptionService(consumptionMapper,
+                mock(GpuLeaseService.class));
         LocalDateTime now = LocalDateTime.now();
         DispatchEvent event = new DispatchEvent(DispatchEvent.SCHEMA_VERSION, "message-it-1",
                 DispatchEvent.EVENT_TASK_DISPATCH, 802L, "run-it", 1, null, 17L,

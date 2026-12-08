@@ -22,6 +22,8 @@ param(
     [string]$JarPath = '',
     [string]$PythonExecutable = 'python',
     [int]$HealthTimeoutSeconds = 180,
+    [int]$StubSeconds = 3,
+    [int]$WorkerClaimSeconds = 0,
     [switch]$PrepareDatabase
 )
 
@@ -132,19 +134,19 @@ function Start-M3Worker([string]$name, [int]$port, [string]$slot, [string]$lockN
                         [string]$workerId, [string]$stateRoot, [string]$marker) {
     $workerEnv = @{
         R4_PYTHON_MODE = 'sleep'
-        R4_PYTHON_SLEEP_SECONDS = '3'
-        M3_STUB_SECONDS = '3'
+        R4_PYTHON_SLEEP_SECONDS = ([string]$StubSeconds)
+        M3_STUB_SECONDS = ([string]$StubSeconds)
         M3_STUB_MARKER = $marker
         M3_STUB_WORKER_ID = $workerId
     }
-    Write-Host "starting $name workerId=$workerId port=$port slot=$slot lock=$lockName"
+    Write-Host "starting $name workerId=$workerId port=$port slot=$slot lock=$lockName stub=$StubSeconds s claim=$WorkerClaimSeconds s"
     $workspace = Join-Path $stateRoot 'executor'
     New-Item -ItemType Directory -Force -Path $workspace | Out-Null
     & (Join-Path $PSScriptRoot 'Start-SecurityModelStack.ps1') @common `
         -Role worker -WorkerPort $port -StateRoot $stateRoot -InstanceId $workerId `
         -GpuSlotId $slot -WorkerOwnershipLockName $lockName -WorkerId $workerId `
-        -WorkerMaxRetries 20 -GpuBusyRetryDelaySeconds 1 -WorkerEnvironment $workerEnv `
-        -ExecutorWorkspace $workspace
+        -WorkerMaxRetries 20 -GpuBusyRetryDelaySeconds 1 -WorkerClaimSeconds $WorkerClaimSeconds `
+        -WorkerEnvironment $workerEnv -ExecutorWorkspace $workspace
 }
 
 try {

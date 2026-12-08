@@ -33,6 +33,7 @@ param(
     [string]$WorkerId = '',
     [int]$WorkerMaxRetries = 0,
     [int]$GpuBusyRetryDelaySeconds = 0,
+    [int]$WorkerClaimSeconds = 0,
     [hashtable]$WorkerEnvironment = @{},
     [long]$CleanupBudgetSeconds = 30,
     [long]$PersistBudgetSeconds = 30,
@@ -300,6 +301,9 @@ function Start-StackProcess([string]$name, [string]$role, [int]$port) {
         if ($GpuBusyRetryDelaySeconds -gt 0) {
             $args += "--security-model.dispatch.worker.gpu-busy-retry-delay-seconds=$GpuBusyRetryDelaySeconds"
         }
+        if ($WorkerClaimSeconds -gt 0) {
+            $args += "--security-model.dispatch.worker.consumption-claim-seconds=$WorkerClaimSeconds"
+        }
     }
     if (![string]::IsNullOrWhiteSpace($PythonScript)) {
         # JVM system property is resolved before Spring's environment post-processing,
@@ -389,6 +393,7 @@ try {
         quotaMaxRunningTasksPerUser = $QuotaMaxRunningTasksPerUser
         gpuSlotId = $(if ($Role -in @('all', 'worker') -and ![string]::IsNullOrWhiteSpace($GpuSlotId)) { $GpuSlotId } else { $null })
         workerId = $(if ($Role -in @('all', 'worker') -and ![string]::IsNullOrWhiteSpace($WorkerId)) { $WorkerId } else { $null })
+        workerClaimSeconds = $(if ($Role -in @('all', 'worker') -and $WorkerClaimSeconds -gt 0) { $WorkerClaimSeconds } else { $null })
         ownershipLockName = $(if ($Role -in @('all', 'worker') -and ![string]::IsNullOrWhiteSpace($WorkerOwnershipLockName)) { $WorkerOwnershipLockName } else { $null })
         pythonExecutable = $PythonExecutable
         ackBudgetChecked = $ackBudgetChecked

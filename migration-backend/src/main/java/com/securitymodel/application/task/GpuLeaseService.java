@@ -212,6 +212,22 @@ public class GpuLeaseService {
     }
 
     /**
+     * Cross-worker "is the original execution still alive" signal. A lease counts as a live
+     * owner only while it is un-released and unexpired (the heartbeat keeps {@code expires_at}
+     * ahead of now). Two Workers never share a slot, so an active lease for this exact run on
+     * any slot means the original Worker's Python may still be running and must not be
+     * duplicated or settled by a remote redelivery.
+     */
+    public boolean isExecutionOwnedByLiveWorker(Long taskId, String runId, LocalDateTime now) {
+        if (taskId == null || !StringUtils.hasText(runId)) {
+            return false;
+        }
+        return mapper.findActive(now).stream()
+                .anyMatch(lease -> taskId.equals(lease.getTaskId())
+                        && runId.equals(lease.getRunId()));
+    }
+
+    /**
      * Only leases whose token lives in this JVM. Renewing every active row would resurrect
      * a crashed worker's lease and break expiry reclaim.
      */
