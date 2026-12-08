@@ -160,7 +160,7 @@ function Start-M3Worker([string]$name, [int]$port, [string]$slot, [string]$lockN
     & (Join-Path $PSScriptRoot 'Start-SecurityModelStack.ps1') @workerCommon `
         -Role worker -WorkerPort $port -StateRoot $stateRoot -InstanceId $workerId `
         -GpuSlotId $slot -WorkerOwnershipLockName $lockName -WorkerId $workerId `
-        -WorkerMaxRetries 20 -GpuBusyRetryDelaySeconds 1 -WorkerClaimSeconds $WorkerClaimSeconds `
+        -WorkerMaxRetries 60 -GpuBusyRetryDelaySeconds 1 -WorkerClaimSeconds $WorkerClaimSeconds `
         -GpuLeaseTtlSeconds $GpuLeaseTtlSeconds -GpuHeartbeatMs $GpuHeartbeatMs `
         -GpuBlockedProbeMs $GpuBlockedProbeMs `
         -GpuBlockedProbeInitialDelayMs $GpuBlockedProbeInitialDelayMs `
@@ -230,6 +230,7 @@ try {
             [ordered]@{ id = 'worker-m3-w1'; port = $Worker1Port; pid = $worker1.processes[0].pid;
                 processStartTime = $worker1.processes[0].processStartTime;
                 stateRoot = $worker1State; gpuSlotId = $slot1; eventLog = $worker1Marker;
+                ownershipLockName = 'security_model_r4_worker_w1';
                 dbPort = $worker1.dbPort; gpuLeaseTtlSeconds = $worker1.gpuLeaseTtlSeconds;
                 gpuHeartbeatMs = $worker1.gpuHeartbeatMs;
                 gpuBlockedProbeMs = $worker1.gpuBlockedProbeMs;
@@ -238,14 +239,20 @@ try {
             [ordered]@{ id = 'worker-m3-w2'; port = $Worker2Port; pid = $worker2.processes[0].pid;
                 processStartTime = $worker2.processes[0].processStartTime;
                 stateRoot = $worker2State; gpuSlotId = $slot2; eventLog = $worker2Marker;
+                ownershipLockName = 'security_model_r4_worker_w2';
                 dbPort = $worker2.dbPort; gpuLeaseTtlSeconds = $worker2.gpuLeaseTtlSeconds;
                 gpuHeartbeatMs = $worker2.gpuHeartbeatMs;
                 gpuBlockedProbeMs = $worker2.gpuBlockedProbeMs;
                 ownershipHeartbeatMs = $worker2.ownershipHeartbeatMs;
                 startedAt = $worker2.startedAt }
         )
-        rabbit = [ordered]@{ host = $RabbitHost; port = $RabbitPort; vhost = $RabbitVhost }
+        rabbit = [ordered]@{ host = $RabbitHost; port = $RabbitPort; vhost = $RabbitVhost;
+            user = $RabbitUser; node = $RabbitNode; ctl = $RabbitCtl }
         quota = [ordered]@{ maxRunningTasks = 10; maxRunningTasksPerUser = 10 }
+        pythonExecutable = $PythonExecutable
+        pythonScript = $stub
+        workerClaimSeconds = $WorkerClaimSeconds
+        stagingRoot = $StateRoot
         startedAt = (Get-Date).ToString('o')
         jarPath = $JarPath
     }
@@ -254,3 +261,4 @@ try {
     Invoke-M3StartRollback $_.Exception.Message
 }
 Write-Host "M3 $Topology stack ready: lb=http://127.0.0.1:$LbPort api-a=$ApiAPort api-b=$ApiBPort worker1=$Worker1Port worker2=$Worker2Port state=$StateRoot"
+
