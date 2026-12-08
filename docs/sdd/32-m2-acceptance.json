@@ -1,11 +1,11 @@
 {
   "schemaVersion": 1,
   "phase": "M2",
-  "generatedAt": "2026-12-08T10:36:00+08:00",
+  "generatedAt": "2026-12-08T11:32:00+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
-  "gitSha": "9dd12e4",
-  "reviewRound": 3,
+  "gitSha": "6b04535",
+  "reviewRound": 4,
   "stageOutcome": "pending-review",
   "topology": {
     "loadBalancer": "127.0.0.1:31080",
@@ -13,7 +13,7 @@
     "apiB": "127.0.0.1:31082",
     "worker": "127.0.0.1:31083",
     "schema": "security_model_r4_m2_20261207",
-    "vhost": "security_model_r4_m1_20261206",
+    "vhost": "/",
     "rabbit": "127.0.0.1:5673"
   },
   "reviewFixes": [
@@ -83,7 +83,7 @@
     },
     {
       "id": "P1-quota-lock-contention",
-      "summary": "Quota reservation now runs after claim/intent/outbox, holds the global row lock only for the tail of the launch transaction, retries bounded lock waits inside a savepoint, and maps exhaustion to TASK_QUOTA_BUSY/429.",
+      "summary": "Quota reservation locks global and the user row before inserting the reservation and incrementing counters; bounded lock-wait retries happen before any counter write, so no savepoint is needed. Lock waits map to TASK_QUOTA_BUSY/429; deadlocks are classified outside the transaction and map to TASK_QUOTA_BUSY/503.",
       "evidence": [
         "migration-backend/src/main/java/com/securitymodel/application/task/TaskQuotaLedger.java",
         "migration-backend/src/main/java/com/securitymodel/application/task/PreDefenseTaskCommandService.java",
@@ -96,10 +96,10 @@
         "accepted": 4,
         "rejected": 16,
         "rejectCodes": {
-          "TASK_QUOTA_EXCEEDED": 14,
-          "TASK_USER_QUOTA_EXCEEDED": 2
+          "TASK_QUOTA_EXCEEDED": 9,
+          "TASK_USER_QUOTA_EXCEEDED": 7
         },
-        "maxLatencyMs": 514.1,
+        "maxLatencyMs": 506.7,
         "clientTimeouts": 0,
         "internalErrors": 0,
         "global": 4,
@@ -136,6 +136,96 @@
         "failures": 0,
         "errors": 0,
         "skipped": 0
+      }
+    },
+    {
+      "id": "P1-real-innodb-deadlock",
+      "summary": "Removed nested TransactionTemplate/savepoint from TaskQuotaLedger. The request transaction holds the task row while waiting on global; MySQL chooses it as the deadlock victim and rolls back the whole transaction. The original 1213 is classified after the transaction boundary and returned as 503 TASK_QUOTA_BUSY.",
+      "evidence": [
+        "migration-backend/src/main/java/com/securitymodel/application/task/TaskQuotaLedger.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/TransientDatabaseFailure.java",
+        "scripts/dev/m2_02_deadlock.py",
+        "tmp/m2-02-deadlock.json"
+      ],
+      "observed": {
+        "taskId": "2130140336615903233",
+        "deadlockVictim": "request",
+        "innodbRollback": "WE ROLL BACK TRANSACTION (1)",
+        "httpStatus": 503,
+        "httpCode": "TASK_QUOTA_BUSY",
+        "latencyMs": 2475.7,
+        "taskBefore": {
+          "status": "pending",
+          "runId": "",
+          "attempt": 0
+        },
+        "taskAfter": {
+          "status": "pending",
+          "runId": "",
+          "attempt": 0
+        },
+        "dispatchAfter": {
+          "sys_task_dispatch_intent": 0,
+          "sys_dispatch_outbox": 0,
+          "sys_task_quota_reservation": 0,
+          "sys_gpu_lease": 0
+        },
+        "capacityAfter": {
+          "global": 0,
+          "user:1": 0,
+          "user:4": 0
+        },
+        "idempotencyAfter": 0,
+        "replayStatus": 200,
+        "replayRunId": "fdffe6e4-6613-4b2f-bd37-d89dab4ca11e",
+        "replayAttempt": 1,
+        "replayDispatch": {
+          "sys_task_dispatch_intent": 1,
+          "sys_dispatch_outbox": 1,
+          "sys_task_quota_reservation": 1,
+          "sys_gpu_lease": 0
+        },
+        "replayIdempotencyStatus": "succeeded"
+      }
+    },
+    {
+      "id": "P1-transaction-start-pool-exhaustion",
+      "summary": "TransientDatabaseFailure recognizes CannotCreateTransactionException, CannotGetJdbcConnectionException, SQLTransientConnectionException and SQLSTATE class 08. PreDefenseTaskController maps deadlock/connection-unavailable to 503 after the transaction boundary; JwtAuthenticationFilter returns the same 503 instead of a misleading 401 when its account-state lookup cannot get a connection.",
+      "evidence": [
+        "migration-backend/src/main/java/com/securitymodel/application/task/TransientDatabaseFailure.java",
+        "migration-backend/src/main/java/com/securitymodel/interfaces/web/PreDefenseTaskController.java",
+        "migration-backend/src/main/java/com/securitymodel/infrastructure/security/JwtAuthenticationFilter.java",
+        "migration-backend/src/test/java/com/securitymodel/application/task/TransientDatabaseFailureTest.java",
+        "migration-backend/src/test/java/com/securitymodel/infrastructure/security/JwtAuthenticationFilterTest.java",
+        "scripts/dev/m2_02_pool_exhaustion.py",
+        "tmp/m2-02-pool-exhaustion.json"
+      ],
+      "observed": {
+        "poolMaximumSize": 1,
+        "connectionTimeoutMs": 1500,
+        "startTaskId": "2130139583012691969",
+        "start503LatencyMs": 1528.6,
+        "startStarved503LatencyMs": 1523.6,
+        "startStarved429LatencyMs": 3178.2,
+        "startTaskUnchanged": true,
+        "startDispatchUnchanged": true,
+        "startReplayStatus": 200,
+        "startReplayAttempt": 1,
+        "startReplayAddedRows": 1,
+        "startReplayIdempotencyRows": 1,
+        "startReplayIdempotencyStatus": "succeeded",
+        "retryTaskId": "2130139631490457602",
+        "retry503LatencyMs": 1529.8,
+        "retryStarved503LatencyMs": 1514.6,
+        "retryStarved429LatencyMs": 3155.6,
+        "retryTaskUnchanged": true,
+        "retryDispatchUnchanged": true,
+        "retryReplayStatus": 200,
+        "retryReplayAttempt": 2,
+        "retryReplayAddedRows": 1,
+        "retryReplayIdempotencyRows": 0,
+        "internalErrors": 0,
+        "clientTimeouts": 0
       }
     }
   ],
@@ -188,10 +278,10 @@
         "accepted": 4,
         "rejected": 16,
         "rejectCodes": {
-          "TASK_QUOTA_EXCEEDED": 14,
-          "TASK_USER_QUOTA_EXCEEDED": 2
+          "TASK_QUOTA_EXCEEDED": 9,
+          "TASK_USER_QUOTA_EXCEEDED": 7
         },
-        "maxLatencyMs": 514.1,
+        "maxLatencyMs": 506.7,
         "clientTimeouts": 0,
         "internalErrors": 0,
         "global": 4,
@@ -228,6 +318,34 @@
           "global": 4,
           "user1": 3,
           "user4": 1
+        },
+        "deadlockProbe": {
+          "status": 503,
+          "code": "TASK_QUOTA_BUSY",
+          "latencyMs": 2475.7,
+          "victim": "request",
+          "taskStatus": "pending",
+          "residue": 0,
+          "capacity": 0,
+          "replayDispatchSets": 1
+        },
+        "poolExhaustionProbe": {
+          "poolMaximumSize": 1,
+          "start": {
+            "status": 503,
+            "code": "TASK_QUOTA_BUSY",
+            "latencyMs": 1528.6
+          },
+          "retry": {
+            "status": 503,
+            "code": "TASK_QUOTA_BUSY",
+            "latencyMs": 1529.8
+          },
+          "taskStateUnchanged": true,
+          "residue": 0,
+          "replayDispatchSets": 1,
+          "internalErrors": 0,
+          "clientTimeouts": 0
         }
       },
       "assertions": [
@@ -235,16 +353,21 @@
         "all rejected starts return a stable quota or busy code within the contract time",
         "no client timeout or INTERNAL_ERROR occurs in the 20-way start storm",
         "failed starts leave no task, intent, outbox, reservation or GPU-lease residue",
+        "a real InnoDB deadlock returns HTTP 503 TASK_QUOTA_BUSY with no residue",
+        "transaction-start pool exhaustion returns HTTP 503 TASK_QUOTA_BUSY",
         "a held global lock returns TASK_QUOTA_BUSY with HTTP 429",
         "cancel releases exactly once and returns capacity to zero"
       ],
       "evidence": [
         "tmp/m2-02-quota-stress.json",
         "tmp/m2-02-quota-busy.json",
-        "tmp/m2-02-quota2.json",
+        "tmp/m2-02-deadlock.json",
+        "tmp/m2-02-pool-exhaustion.json",
         "tmp/m2-01-02-cancel.json",
         "scripts/dev/m2_02_quota_stress.py",
-        "scripts/dev/m2_02_quota_busy.py"
+        "scripts/dev/m2_02_quota_busy.py",
+        "scripts/dev/m2_02_deadlock.py",
+        "scripts/dev/m2_02_pool_exhaustion.py"
       ]
     },
     {
@@ -369,13 +492,13 @@
   ],
   "testGate": {
     "command": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it",
-    "unitTests": 403,
+    "unitTests": 410,
     "integrationTests": 146,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
     "exitCode": 0,
-    "log": "tmp/m2-full-verify9.log",
+    "log": "tmp/m2-full-verify11.log",
     "scriptRegression": "scripts/dev/Test-SecurityModelStackScripts.ps1 exit 0",
     "startupRollback": "scripts/dev/Test-M2StartFailureRollback.ps1 passed=true exit 0",
     "initGuard": "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1 exit 0",
@@ -397,44 +520,18 @@
     }
   },
   "ci": {
-    "runId": 47971563123,
-    "headSha": "9dd12e4e0ceab0a3afe967b7e4c949cf016ed603",
-    "sourceSha": "9dd12e4",
-    "note": "includes bc8bfbb quota fix, f290708 CI annotations, 94082f9 cancellation-test synchronization, and 9dd12e4 per-case quota cleanup",
-    "url": "https://github.com/1990571096/security_model/actions/runs/47971563123",
+    "runId": 47979086735,
+    "headSha": "6b045358eed9f0d6380f0c1593d7d287fcff25b0",
+    "sourceSha": "6b04535",
+    "note": "source run for the deadlock/pool-exhaustion fix; docs-only commit follows without source changes",
+    "url": "https://github.com/1990571096/security_model/actions/runs/47979086735",
     "jobs": {
       "python": "success",
       "deployment-scripts": "success",
       "backend": "success",
       "init-scripts": "success",
       "frontend": "success"
-    },
-    "failedAttempts": [
-      {
-        "runId": 47962013128,
-        "headSha": "bc8bfbb",
-        "job": "backend",
-        "step": "Verify migration backend",
-        "failure": "flaky cancellation IT before annotations",
-        "resolvedBy": "94082f9"
-      },
-      {
-        "runId": 47965040456,
-        "headSha": "96aed75",
-        "job": "backend",
-        "step": "Verify migration backend",
-        "failure": "R3ProductionExecutorChainIT.cancelStopsTheRealChildAndDoesNotLeaveARecoverableIntent lease not released",
-        "resolvedBy": "94082f9"
-      },
-      {
-        "runId": 47969293858,
-        "headSha": "f30eaa4",
-        "job": "backend",
-        "step": "Verify migration backend",
-        "failure": "same cancellation IT failed in 0.023s after earlier cases left quota reservations or non-zero reserved_count",
-        "resolvedBy": "9dd12e4"
-      }
-    ]
+    }
   },
   "migration": {
     "script": "sql/security_model_m2_multi_instance.sql",
