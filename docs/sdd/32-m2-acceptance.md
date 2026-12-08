@@ -1,10 +1,11 @@
 # M2 双 API、跨实例配额、导出与 Relay 接管验收记录
 
 - 阶段：M2（双 API + 单逻辑 Relay + 单 Worker）
-- 状态：**M2-01 至 M2-06 已完成第五轮异常路径复验，待本轮 CI 与复审签收**
+- 状态：**M2 已签收（2026-12-08），验收基线 `94d8851`；M3 保持暂停**
 - 验收日期：2026-12-08（Asia/Shanghai）
+- 签收范围：单机、双 API、单 Worker；不含跨物理机高可用与真实 GPU 多实例
 - M1 签收基线：源码 `2e4b7da`，验收文档 `6951a0b`
-- 上一轮 M2 源码：`46ddcfa`；第三轮源码 `bc8bfbb`，取消用例同步 `94082f9`，测试隔离 `9dd12e4`，CI 诊断提交 `f290708`；第四轮异常路径修复 `6b04535`；本轮幂等保护与阶段探针修复 `bd39ca8`
+- 上一轮 M2 源码：`46ddcfa`；第三轮源码 `bc8bfbb`，取消用例同步 `94082f9`，测试隔离 `9dd12e4`，CI 诊断提交 `f290708`；第四轮异常路径修复 `6b04535`；第五轮幂等保护与阶段探针修复 `bd39ca8`；签收基线 `94d8851`
 - 机器可读清单：[32-m2-acceptance.json](32-m2-acceptance.json)
 
 ## 1. 版本与拓扑
@@ -26,6 +27,13 @@
 | 真实数据 | CIFAR-10 五个训练 batch，位于 `F:\Study\AI\learn_Pytorch\data_set` |
 
 拓扑保持「负载均衡 + 双 API + 两个 Relay 候选组成的单逻辑 Relay + 单 Worker」。两个 API 都参与 Relay 选举，任一时刻只有一个持有 MySQL 租约并领取 Outbox。双 Worker 留到 M3。
+
+**签收结论（2026-12-08）**。复审确认「提交成功但回执丢失」和「业务事务开启时连接池耗尽」两条 P1 均已关闭，未发现新的签收阻断项。M2 正式签收，**验收基线为 `94d8851`**（源码 `bd39ca8`，五个 CI Job 全绿，最终头 `94d8851` 的 CI `47984740270` 亦全绿）。签收范围是单机、双 API、单 Worker，不等于跨物理机高可用或真实 GPU 多实例验收。M3 保持暂停，等待明确批准。
+
+签收后非阻断收尾项，并入后续收尾，不重开 M2：
+
+1. `PreDefenseTaskController` 的通用瞬态故障日志需区分提交阶段异常，避免统一写成 `before-business-transaction`。
+2. 单连接池探针在恢复成功后补一次同键请求，直接断言返回缓存响应且调度记录不再增加。
 
 ## 2. 第二轮与第三轮评审问题的修复
 
@@ -105,8 +113,8 @@
 ## 9. 证据索引
 
 - M2-01：`tmp/m2-01-acceptance2.json`、`tmp/m2-01-02-extra.json`
-- M2-02：`tmp/m2-02-quota-stress.json`、`tmp/m2-02-quota-busy.json`、`tmp/m2-02-deadlock.json`、`tmp/m2-02-pool-exhaustion.json`、`tmp/m2-02-quota2.json`、`tmp/m2-01-02-cancel.json`
-- 测试隔离：`tmp/m2-full-verify11.log`、`tmp/m2-r3-class-1.log` 至 `-3.log`、`tmp/m2-02-it-repeat-1.log` 至 `-5.log`
+- M2-02：`tmp/m2-02-quota-stress.json`、`tmp/m2-02-quota-busy.json`、`tmp/m2-02-deadlock.json`、`tmp/m2-02-pool-exhaustion.json`、`tmp/m2-02-commit-ack.json`、`tmp/m2-02-quota2.json`、`tmp/m2-01-02-cancel.json`
+- 测试隔离：`tmp/m2-full-verify13.log`、`tmp/m2-r3-class-1.log` 至 `-3.log`、`tmp/m2-02-it-repeat-1.log` 至 `-5.log`
 - M2-03：`tmp/m2-03-response-loss.json`
 - M2-04：`tmp/m2-04-duplicate-final.json`、`tmp/m2-04-duplicate-setup.json`、`tmp/m2-04-duplicate-convergence.json`
 - M2-05：`tmp/m2-05-lease-recovery.json`、`tmp/m2-05-lease-recovery.zip`、`tmp/m2-05-a.zip`、`tmp/m2-05-b.zip`

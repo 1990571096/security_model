@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
   "phase": "M2",
-  "generatedAt": "2026-12-08T12:20:00+08:00",
+  "generatedAt": "2026-12-08T12:46:17+08:00",
   "branch": "feature/r3-dispatch-idempotency",
   "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
   "gitSha": "bd39ca8",
   "reviewRound": 6,
-  "stageOutcome": "pending-review",
+  "stageOutcome": "accepted",
   "topology": {
     "loadBalancer": "127.0.0.1:31080",
     "apiA": "127.0.0.1:31081",
@@ -638,5 +638,45 @@
     "real LDD or GPU training",
     "two Workers",
     "high availability of MySQL, RabbitMQ or the load balancer"
+  ],
+  "acceptedAt": "2026-12-08T12:46:17+08:00",
+  "acceptanceBaselineSha": "94d8851033436980a4d00862e7d60429a3dea14b",
+  "acceptanceSourceSha": "bd39ca8",
+  "m3Status": "paused-awaiting-explicit-approval",
+  "acceptanceScope": "single-host, two API instances, one Worker; excludes cross-host HA and real multi-GPU acceptance",
+  "acceptanceReview": {
+    "outcome": "accepted",
+    "closedFindings": [
+      "commit-succeeded-but-ack-lost: API A returned 503 while the committed succeeded idempotency row remained; replay through API B returned the original 200 response without adding run/attempt or dispatch rows",
+      "pool-exhaustion-at-business-transaction-start: start and retry both failed while opening the business transaction, returned 503, left task/dispatch rows unchanged, cleared the claim, and replay created exactly one dispatch set"
+    ],
+    "verifiedCiRuns": [
+      {
+        "runId": 47984020933,
+        "headSha": "ba7cfa36a001b0cacda32662c79a789b7bc768b8",
+        "jobs": "5/5 success"
+      },
+      {
+        "runId": 47984740270,
+        "headSha": "94d8851033436980a4d00862e7d60429a3dea14b",
+        "jobs": "5/5 success"
+      }
+    ],
+    "testGate": "411 unit + 147 integration, 0 failures, 0 errors, 0 skipped",
+    "note": "source and evidence review; the reviewer did not restart the environment or rerun tests"
+  },
+  "followUps": [
+    {
+      "id": "M2-FU-1",
+      "blocking": false,
+      "summary": "PreDefenseTaskController's generic transient-failure log can label commit-stage exceptions as before-business-transaction; distinguish the stage for accurate troubleshooting.",
+      "target": "migration-backend/src/main/java/com/securitymodel/interfaces/web/PreDefenseTaskController.java:114"
+    },
+    {
+      "id": "M2-FU-2",
+      "blocking": false,
+      "summary": "After the pool-exhaustion probe recovers, add one same-key request and assert the cached response is returned with no additional dispatch rows.",
+      "target": "scripts/dev/m2_02_pool_exhaustion.py:262"
+    }
   ]
 }
