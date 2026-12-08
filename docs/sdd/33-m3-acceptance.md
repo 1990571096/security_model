@@ -1,9 +1,9 @@
 # M3-01 双 Worker、双虚拟槽与同槽竞争验收
 
-- 状态：**修复后实栈复验通过，停在 M3-01 复审点；未签收，M3-02 未启动**
+- 状态：**回退采样与 `.1s` DrainCheck 修复后待复审；未签收，M3-02 未启动**
 - 验收日期：2026-12-08（Asia/Shanghai）
 - M2 签收基线：`94d8851`；M3 开发起点：`84785a5`；上一轮复审头：`002e441`
-- 本轮源码提交：`1f61a03`
+- 上一轮源码提交：`1f61a03`；本轮修改为脚本和验收文档，最终提交见第 8 节
 - 分支：`feature/m3-dual-worker`
 - 范围：只验证双 Worker、双虚拟槽、同槽竞争与单 Worker 回退；不验证跨 Worker 重投、失联旧实例写回、取消传播、槽位恢复和真实 GPU
 
@@ -16,6 +16,8 @@
 | 1 秒重试队列未声明 | `RabbitDispatchConfiguration` 新增 `<retry-prefix>1s`，TTL 1000ms，死信回到派发 exchange | `DispatchConfigBoundaryRabbitIT.retryTopologyDeclaresOneSecondQueue`；同槽实跑向 `.1s` 发布 26 次 |
 | M3 未隔离 M2 流量 | M3 每次运行生成唯一 exchange、routing key、retry prefix、DLX、DLQ；M2 保留默认拓扑 | 绑定检查显示 M3 exchange 只绑定 M3 Worker 队列，默认 exchange 只绑定 `security-model.dispatch.worker` |
 | 执行工作区共享、启动覆盖配置 | 每个 Worker 使用 `<stateRoot>/executor`；`Start-SecurityModelStack.ps1` 在未显式传参时保留已有 workspace 环境变量；API 与 Worker 共用逻辑 fingerprint workspace | 两个 Worker 命令行包含不同 executor 路径和相同的 `fingerprint-workspace=worker-local/<schema>` |
+| 回退快照查错 vhost | `m3_01_acceptance.py` 的 `rabbitctl_json` 固定传 `-p <vhost>`；六条 M3 目标队列缺一条即失败；逐条要求前后增量 `== 0`；启动后核对 `topology.json` 的实际 host/port/vhost | 新回退任务 `2130200721066860545`，六队列快照 0→0，`m2ConnectionTarget` 与预期一致；错 vhost 负例拒绝 |
+| DrainCheck 漏检 `.1s` | `R4.DrainCheck.ps1` 的必检重试后缀改为 `1s/5s/30s/120s`，缺失或 `ready+unacked>0` 均拒绝放行 | 缺 `.1s` 和 `.1s` 积压 1 条两个实栈负例均退出 1；脚本回归通过 |
 
 `ExecutionFingerprintService` 仍以真实 workspace 执行 Python，只把 `fingerprint-workspace` 用于运行时快照。这样两个 Worker 可以使用不同本地目录，又不会因目录不同触发 `DISPATCH_SNAPSHOT_CHANGED`。
 
@@ -118,15 +120,34 @@ $env:M3_RUN_FALLBACK = 'true'
 
 ## 6. M2 单 Worker 回退与流量隔离
 
-回退任务 `2130194723946115074` 经 M2 入口创建并启动，状态 `success`，恰好一次 start/end，身份一致。M3 主队列、DLQ 和四个重试队列在回退前后的消息增量均为 **0**，`onlyM2Queue=true`。
+上一轮回退证据的 `rabbitmqctl list_queues` 没有带 `-p <vhost>`，六条 M3 目标队列不在快照里，脚本把缺失按 0 处理，因此 `onlyM2Queue=true` **不能作为零增量证据**。本轮已修正采样并定向复跑一条回退任务。
 
-绑定检查结果：
+修正后的采样：
 
-- `security-model.m3.dispatch.exchange.20261208145642` 只绑定 `security-model.m3.dispatch.worker.20261208145642`。
-- `security-model.dispatch` 只绑定 `security-model.dispatch.worker`。
-- 因此回退的新任务只会进入 M2 队列，不会同时进入 M3 队列。
+- `queue_counts(vhost)` 通过 `rabbitmqctl -q -n <node> -p <vhost> list_queues` 查询，不再落到默认 vhost。
+- 回退前后都要求六条 M3 目标队列全部存在；缺任意一条直接失败，不按 0 补齐。
+- 六条目标队列逐条要求 `after - before == 0`，`delta <= 0` 不再放行。
+- M2 入口显式传 `-RabbitHost/-RabbitPort/-RabbitVhost`；启动后读取 `topology.json` 的 `rabbit`，核对实际连接目标。
+- 同时记录前后 `list_bindings`，核对 M3 exchange/DLX 只绑定 M3 队列，M2 exchange 只绑定 M2 队列。
 
-证据：`tmp/m3-01-dual-slot-final.json` 的 `fallback` 字段、`tmp/deploy-stack/security_model_r4_m3_20261208e/m2-fallback-*/start.log` 和 Worker 事件文件。
+复跑结果：
+
+- 回退任务 `2130200721066860545` 经 M2 入口创建并启动，状态 `success`，恰好一次 start/end，身份一致；`workerId=worker-m2`，`gpuSlotId=default-gpu-0`，PID 6904。
+- 实际连接目标：`127.0.0.1:5673`，vhost `security_model_r4_m3clean3_20261208`，与 M3 双槽/同槽使用同一个 Broker 和 vhost。
+- 前后快照均包含 M3 主队列、DLQ 和 `1s/5s/30s/120s` 四条重试队列，六条计数均为 `0 → 0`；vhost 总队列数 `18 → 18`。
+- 绑定检查：`security-model.m3.dispatch.exchange.20261208145340` 只绑定 `security-model.m3.dispatch.worker.20261208145340`；`security-model.m3.dlx.20261208145340` 只绑定 DLQ；`security-model.dispatch` 只绑定 `security-model.dispatch.worker`。
+- 负例：用默认 vhost `/` 查询同一组目标队列时，六条全部缺失并抛错，未出现“缺失即 0”的假通过。
+
+证据：`tmp/m3-01-fallback-final.json`、`tmp/m3-01-fallback-negative.json`、`tmp/deploy-stack/security_model_r4_m3_20261208e/m2-fallback-1796714342/`。
+
+## 6.1 DrainCheck 的 `.1s` 完整性门禁
+
+`R4.DrainCheck.ps1` 的标准重试队列从三条扩展为 `1s/5s/30s/120s`。两个实栈负例：
+
+- 临时 vhost 只声明 `5s/30s/120s`，缺少 `.1s`：退出码 1，报“缺少预期重试队列 [security-model.dispatch.retry.1s]”。
+- 声明 `.1s` 并保留 1 条消息：退出码 1，`blocking` 为 `queue:security-model.dispatch.retry.1s ready=1 unacked=0`。
+
+`Test-SecurityModelStackScripts.ps1` 已增加断言，防止必检集合退回三条；脚本回归退出 0。证据：`tmp/m3-draincheck-1s-negative.json`、`tmp/m3-draincheck-missing-1s.log`、`tmp/m3-draincheck-backlog-1s.log`、`tmp/m3-draincheck-script-tests.log`。
 
 ## 7. 判定口径与测试门禁
 
@@ -134,9 +155,10 @@ $env:M3_RUN_FALLBACK = 'true'
 - 双槽：`peakTotal=2`、两个槽均出现、`maxOverlapAll>=2`、单槽峰值均为 1。
 - 同槽：`peakTotal<=1`、`maxOverlapAll<=1`、两个 Worker 均执行过、单槽峰值为 1。
 - 同槽重试：必须有真实 `GPU_BUSY` 发布到 `.1s`，且不可路由和重试耗尽均为 0。
-- 回退：新任务成功、恰好一对 start/end、M3 队列增量为 0。
+- 回退：新任务成功、恰好一对 start/end；六条 M3 目标队列必须全部出现在前后快照中，且逐条增量为 0。
+- DrainCheck：`.1s/5s/30s/120s` 四条重试队列必须齐全；任一队列缺失或 `ready+unacked>0` 均拒绝放行。
 
-本轮干净 schema 新增 13 条任务（12 条 M3 + 1 条回退），全部 `success`，新增非 success 为 0；schema 中另有 2 条初始化种子历史 `failed`，不计入本轮。活跃租约 0、阻塞租约 0、未释放配额预留 0。
+本轮干净 schema 新增 14 条任务（12 条 M3 + 2 条回退），全部 `success`，新增非 success 为 0；schema 中另有 2 条初始化种子历史 `failed`，不计入本轮。活跃租约 0、阻塞租约 0、未释放配额预留 0。
 
 本地门禁：
 

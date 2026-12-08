@@ -179,7 +179,7 @@ def stop_stack():
     }
 
 
-def queue_counts(vhost):
+def rabbitctl_json(vhost, arguments):
     ctl = os.environ.get("M3_RABBIT_CTL")
     node = os.environ.get("M3_RABBIT_NODE")
     if not ctl or not node:
@@ -187,15 +187,51 @@ def queue_counts(vhost):
     env = dict(os.environ)
     env.setdefault("ERLANG_HOME", r"C:\Program Files\Erlang OTP")
     shell = os.environ.get("COMSPEC", "cmd.exe")
-    command = [shell, "/c", ctl, "-q", "-n", node,
-               "list_queues", "--formatter", "json", "name", "messages"]
+    command = [shell, "/c", ctl, "-q", "-n", node, "-p", vhost] + list(arguments)
     result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=30)
     text = result.stdout
     start = text.find("[")
     if result.returncode != 0 or start < 0:
-        raise RuntimeError("rabbitmqctl list_queues failed: %s%s"
-                           % (result.stdout[-500:], result.stderr[-500:]))
-    return {row["name"]: int(row["messages"]) for row in json.loads(text[start:])}
+        raise RuntimeError("rabbitmqctl %s failed for vhost=%s: %s%s"
+                           % (" ".join(arguments), vhost, result.stdout[-500:], result.stderr[-500:]))
+    try:
+        return json.loads(text[start:])
+    except Exception as error:  # noqa: BLE001 - malformed broker output is evidence
+        raise RuntimeError("rabbitmqctl returned invalid JSON for vhost=%s: %s"
+                           % (vhost, text[-500:])) from error
+
+
+def queue_counts(vhost):
+    rows = rabbitctl_json(vhost, ["list_queues", "--formatter", "json", "name", "messages"])
+    if rows is None:
+        return None
+    return {row["name"]: int(row["messages"]) for row in rows}
+
+
+def queue_bindings(vhost):
+    rows = rabbitctl_json(
+        vhost,
+        ["list_bindings", "--formatter", "json",
+         "source_name", "destination_name", "routing_key"],
+    )
+    return rows or []
+
+
+def m3_queue_names(topology):
+    prefix = topology.get("retryQueuePrefix") or ""
+    names = [topology.get("queue"), topology.get("deadLetterQueue")]
+    names.extend([prefix + suffix for suffix in ("1s", "5s", "30s", "120s")])
+    return [name for name in names if name]
+
+
+def target_queue_snapshot(label, counts, names):
+    if counts is None:
+        raise RuntimeError("%s queue snapshot is unavailable" % label)
+    missing = [name for name in names if name not in counts]
+    if missing:
+        raise RuntimeError("%s queue snapshot on target vhost is missing: %s"
+                           % (label, ", ".join(missing)))
+    return {name: counts[name] for name in names}
 
 
 def run_m2_fallback(topology):
@@ -203,18 +239,29 @@ def run_m2_fallback(topology):
     m2_state = Path(os.environ.get("M3_M2_STATE_ROOT")
                     or (STATE_ROOT.parent / ("m2-fallback-" + str(int(time.time())))))
     m2_port = os.environ.get("M3_M2_API_PORT") or "31080"
-    vhost = os.environ.get("M3_VHOST") or topology.get("rabbit", {}).get("vhost") or "/"
+    rabbit = topology.get("rabbit") or {}
+    rabbit_host = rabbit.get("host") or os.environ.get("M3_RABBIT_HOST") or "127.0.0.1"
+    rabbit_port = int(rabbit.get("port") or os.environ.get("M3_RABBIT_PORT") or 5673)
+    vhost = os.environ.get("M3_VHOST") or rabbit.get("vhost") or "/"
+    target_names = m3_queue_names(topology)
+    if len(target_names) != 6:
+        raise RuntimeError("M3 topology must expose six target queues, got: %s" % target_names)
     marker = m2_state / "fallback-events.jsonl"
     m2_state.mkdir(parents=True, exist_ok=True)
     start_script = Path(__file__).with_name("Start-SecurityModelMultiInstance.ps1")
     stop_script = Path(__file__).with_name("Stop-SecurityModelMultiInstance.ps1")
     stub = Path(__file__).with_name("m3_01_stub.py")
     python = os.environ.get("M3_PYTHON") or sys.executable
-    before = queue_counts(vhost)
+    before_all = queue_counts(vhost)
+    before = target_queue_snapshot("before", before_all, target_names)
+    bindings_before = queue_bindings(vhost)
     result = {
         "stateRoot": str(m2_state),
-        "vhost": vhost,
-        "queueCountBefore": before,
+        "rabbitTarget": {"host": rabbit_host, "port": rabbit_port, "vhost": vhost},
+        "targetQueueNames": target_names,
+        "queueCountBefore": before_all,
+        "targetQueueCountBefore": before,
+        "queueBindingsBefore": bindings_before,
         "task": None,
         "events": [],
         "stopped": None,
@@ -232,6 +279,7 @@ def run_m2_fallback(topology):
         command = [
             PS_EXE, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(start_script),
             "-SchemaName", DB, "-StateRoot", str(m2_state), "-RabbitVhost", vhost,
+            "-RabbitHost", rabbit_host, "-RabbitPort", str(rabbit_port),
             "-DbPassword", DB_PASSWORD or "", "-PythonExecutable", python,
         ]
         jwt = os.environ.get("M3_JWT_SECRET") or os.environ.get("SECURITY_MODEL_JWT_SECRET")
@@ -254,6 +302,19 @@ def run_m2_fallback(topology):
         }
         if started.returncode != 0:
             raise RuntimeError("M2 fallback start failed")
+
+        m2_topology = read_json(m2_state / "topology.json") or {}
+        m2_rabbit = m2_topology.get("rabbit") or {}
+        actual_target = {
+            "host": m2_rabbit.get("host"),
+            "port": int(m2_rabbit["port"]) if m2_rabbit.get("port") else None,
+            "vhost": m2_rabbit.get("vhost"),
+        }
+        expected_target = {"host": rabbit_host, "port": rabbit_port, "vhost": vhost}
+        result["m2ConnectionTarget"] = actual_target
+        if actual_target != expected_target:
+            raise RuntimeError("M2 fallback connected to %s, expected %s"
+                               % (actual_target, expected_target))
 
         token = None
         deadline = time.time() + 90
@@ -325,19 +386,18 @@ def run_m2_fallback(topology):
                 "stdout": stopped.stdout[-2000:],
                 "stderr": stopped.stderr[-1000:],
             }
-    after = queue_counts(vhost)
-    result["queueCountAfter"] = after
-    m3_names = [topology.get("queue"), topology.get("deadLetterQueue")]
-    prefix = topology.get("retryQueuePrefix") or ""
-    m3_names.extend([prefix + suffix for suffix in ("1s", "5s", "30s", "120s")])
-    m3_names = [name for name in m3_names if name]
+    after_all = queue_counts(vhost)
+    after = target_queue_snapshot("after", after_all, target_names)
+    result["queueCountAfter"] = after_all
+    result["targetQueueCountAfter"] = after
     result["m3QueueDelta"] = {
-        name: (after or {}).get(name, 0) - (before or {}).get(name, 0)
-        for name in m3_names
+        name: after[name] - before[name]
+        for name in target_names
     }
+    result["queueBindingsAfter"] = queue_bindings(vhost)
     result["onlyM2Queue"] = bool(
-        before is not None and after is not None
-        and all(delta <= 0 for delta in result["m3QueueDelta"].values())
+        before_all is not None and after_all is not None
+        and all(delta == 0 for delta in result["m3QueueDelta"].values())
     )
     result["passed"] = bool(
         result.get("task")

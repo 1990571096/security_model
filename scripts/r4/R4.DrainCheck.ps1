@@ -13,7 +13,7 @@ param(
     [string]$RabbitCtl = '',
     [string]$Queue = 'security-model.dispatch.worker',
     [string]$RetryQueuePrefix = 'security-model.dispatch.retry.',
-    [string[]]$RetryQueueSuffixes = @('5s', '30s', '120s'),
+    [string[]]$RetryQueueSuffixes = @('1s', '5s', '30s', '120s'),
     [switch]$SkipBroker,
     [switch]$AllowDeploymentTargets,
     [switch]$AsJson
@@ -96,7 +96,7 @@ if (-not [string]::IsNullOrWhiteSpace($StatePath)) {
 
 if ([string]::IsNullOrWhiteSpace($Queue)) { throw '需要 -Queue' }
 if ([string]::IsNullOrWhiteSpace($RetryQueuePrefix)) { throw '需要 -RetryQueuePrefix' }
-$requiredRetrySuffixes = @('5s', '30s', '120s')
+$requiredRetrySuffixes = @('1s', '5s', '30s', '120s')
 $providedRetrySuffixes = @($RetryQueueSuffixes | ForEach-Object { [string]$_ })
 if (($providedRetrySuffixes | Sort-Object) -join ',' -ne (($requiredRetrySuffixes | Sort-Object) -join ',')) {
     throw "标准 Rabbit 切换必须完整检查 $($requiredRetrySuffixes -join '/')；-RetryQueueSuffixes 不能缩小检查范围"

@@ -92,6 +92,9 @@ $shrinkOut = & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..\r4\R4.DrainChe
     -RootPassword dummy -RetryQueueSuffixes 5s -AsJson 2>&1 | Out-String
 Assert-True ($LASTEXITCODE -ne 0) '显式只传 5s 仍缩小标准重试队列检查'
 Assert-True ($shrinkOut -match '不能缩小检查范围') "缺少重试队列收缩拒绝原因: $shrinkOut"
+$drainSource = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\r4\R4.DrainCheck.ps1') -Raw
+Assert-True ($drainSource -match [regex]::Escape("`$requiredRetrySuffixes = @('1s', '5s', '30s', '120s')")) `
+    'DrainCheck 标准重试队列未包含 .1s；M3 拓扑会漏检 1 秒重试积压'
 
 # 5) 远端节点必须先被拒绝，不能拿它的回环监听冒充本机 Broker。
 . (Join-Path $PSScriptRoot '..\r4\R4.Common.ps1')

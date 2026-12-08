@@ -1,12 +1,12 @@
 {
   "stage": "M3-01",
-  "status": "recheck-passed-pending-review",
+  "status": "fallback-sampling-fixed-pending-review",
   "m2AcceptanceBaseline": "94d8851",
   "developmentStart": "84785a5",
   "previousReviewHead": "002e441",
   "sourceCommit": "1f61a0361c2b460307c08c475af14ea5d0e943e8",
   "branch": "feature/m3-dual-worker",
-  "generatedAt": "2026-12-08T15:02:00+08:00",
+  "generatedAt": "2026-12-08T15:22:05+08:00",
   "scope": {
     "included": [
       "two independent Worker JVMs",
@@ -45,26 +45,60 @@
   "topology": {
     "dualSlot": {
       "workers": [
-        {"id": "worker-m3-w1", "port": 31083, "gpuSlotId": "m3-slot-a", "ownershipLock": "security_model_r4_worker_w1"},
-        {"id": "worker-m3-w2", "port": 31084, "gpuSlotId": "m3-slot-b", "ownershipLock": "security_model_r4_worker_w2"}
+        {
+          "id": "worker-m3-w1",
+          "port": 31083,
+          "gpuSlotId": "m3-slot-a",
+          "ownershipLock": "security_model_r4_worker_w1"
+        },
+        {
+          "id": "worker-m3-w2",
+          "port": 31084,
+          "gpuSlotId": "m3-slot-b",
+          "ownershipLock": "security_model_r4_worker_w2"
+        }
       ]
     },
     "sameSlot": {
       "workers": [
-        {"id": "worker-m3-w1", "port": 31083, "gpuSlotId": "m3-slot-shared", "ownershipLock": "security_model_r4_worker_w1"},
-        {"id": "worker-m3-w2", "port": 31084, "gpuSlotId": "m3-slot-shared", "ownershipLock": "security_model_r4_worker_w2"}
+        {
+          "id": "worker-m3-w1",
+          "port": 31083,
+          "gpuSlotId": "m3-slot-shared",
+          "ownershipLock": "security_model_r4_worker_w1"
+        },
+        {
+          "id": "worker-m3-w2",
+          "port": 31084,
+          "gpuSlotId": "m3-slot-shared",
+          "ownershipLock": "security_model_r4_worker_w2"
+        }
       ]
     },
-    "apiPorts": [31081, 31082],
+    "apiPorts": [
+      31081,
+      31082
+    ],
     "lbPort": 31080,
     "schema": "security_model_r4_m3_20261208e",
     "vhost": "security_model_r4_m3clean3_20261208",
     "queue": "unique per run: security-model.m3.dispatch.worker.<stamp>",
     "exchange": "unique per run: security-model.m3.dispatch.exchange.<stamp>",
     "routingKey": "unique per run: task.m3.<stamp>.dispatch",
-    "retryQueues": ["1s", "5s", "30s", "120s"],
-    "quota": {"maxRunningTasks": 10, "maxRunningTasksPerUser": 10},
-    "stub": {"script": "scripts/dev/m3_01_stub.py", "seconds": 3},
+    "retryQueues": [
+      "1s",
+      "5s",
+      "30s",
+      "120s"
+    ],
+    "quota": {
+      "maxRunningTasks": 10,
+      "maxRunningTasksPerUser": 10
+    },
+    "stub": {
+      "script": "scripts/dev/m3_01_stub.py",
+      "seconds": 3
+    },
     "gpuBusyRetryDelaySeconds": 1
   },
   "checks": [
@@ -77,11 +111,17 @@
       "everyTaskExactlyOnce": true,
       "bothWorkersExecuted": true,
       "peakSlotOccupancy": 2,
-      "peakPerSlot": {"m3-slot-a": 1, "m3-slot-b": 1},
+      "peakPerSlot": {
+        "m3-slot-a": 1,
+        "m3-slot-b": 1
+      },
       "maxOverlapAllFromStub": 2,
       "firstSubmitToTerminalSeconds": 14.498,
       "slotSamples": 68,
-      "workerPids": {"worker-m3-w1": 2956, "worker-m3-w2": 30136},
+      "workerPids": {
+        "worker-m3-w1": 2956,
+        "worker-m3-w2": 30136
+      },
       "queue": "security-model.m3.dispatch.worker.20261208145340",
       "evidence": "tmp/m3-01-dual-slot-final.json"
     },
@@ -94,11 +134,16 @@
       "everyTaskExactlyOnce": true,
       "bothWorkersExecuted": true,
       "peakSlotOccupancy": 1,
-      "peakPerSlot": {"m3-slot-shared": 1},
+      "peakPerSlot": {
+        "m3-slot-shared": 1
+      },
       "maxOverlapAllFromStub": 1,
       "firstSubmitToTerminalSeconds": 25.063,
       "slotSamples": 117,
-      "workerPids": {"worker-m3-w1": 28160, "worker-m3-w2": 1608},
+      "workerPids": {
+        "worker-m3-w1": 28160,
+        "worker-m3-w2": 1608
+      },
       "gpuBusyRetryPublishes": 26,
       "oneSecondRetryPublishes": 26,
       "noRouteCount": 0,
@@ -114,7 +159,7 @@
       "topology": "lb + 2 api + 2 relay candidates + 1 worker",
       "ownershipLock": "security_model_r4_worker_owner",
       "newTask": {
-        "taskId": "2130194723946115074",
+        "taskId": "2130200721066860545",
         "status": "success",
         "startCount": 1,
         "endCount": 1,
@@ -130,10 +175,76 @@
         "security-model.m3.dispatch.retry.20261208145340.120s": 0
       },
       "bindingIsolation": {
-        "m3ExchangeDestinations": ["security-model.m3.dispatch.worker.20261208145642"],
-        "m2ExchangeDestinations": ["security-model.dispatch.worker"]
+        "m3Exchange": "security-model.m3.dispatch.exchange.20261208145340",
+        "m3ExchangeDestinations": [
+          "security-model.m3.dispatch.worker.20261208145340"
+        ],
+        "m3Dlx": "security-model.m3.dlx.20261208145340",
+        "m3DlxDestinations": [
+          "security-model.m3.dlq.20261208145340"
+        ],
+        "m2Exchange": "security-model.dispatch",
+        "m2ExchangeDestinations": [
+          "security-model.dispatch.worker"
+        ]
       },
-      "evidence": "tmp/m3-01-dual-slot-final.json#fallback"
+      "evidence": "tmp/m3-01-fallback-final.json",
+      "rabbitTarget": {
+        "host": "127.0.0.1",
+        "port": 5673,
+        "vhost": "security_model_r4_m3clean3_20261208"
+      },
+      "m2ConnectionTarget": {
+        "host": "127.0.0.1",
+        "port": 5673,
+        "vhost": "security_model_r4_m3clean3_20261208"
+      },
+      "targetQueueCountBefore": {
+        "security-model.m3.dispatch.worker.20261208145340": 0,
+        "security-model.m3.dlq.20261208145340": 0,
+        "security-model.m3.dispatch.retry.20261208145340.1s": 0,
+        "security-model.m3.dispatch.retry.20261208145340.5s": 0,
+        "security-model.m3.dispatch.retry.20261208145340.30s": 0,
+        "security-model.m3.dispatch.retry.20261208145340.120s": 0
+      },
+      "targetQueueCountAfter": {
+        "security-model.m3.dispatch.worker.20261208145340": 0,
+        "security-model.m3.dlq.20261208145340": 0,
+        "security-model.m3.dispatch.retry.20261208145340.1s": 0,
+        "security-model.m3.dispatch.retry.20261208145340.5s": 0,
+        "security-model.m3.dispatch.retry.20261208145340.30s": 0,
+        "security-model.m3.dispatch.retry.20261208145340.120s": 0
+      },
+      "queueCountTotalBefore": 18,
+      "queueCountTotalAfter": 18,
+      "wrongVhostNegative": {
+        "vhost": "/",
+        "missingTargetQueues": 6,
+        "rejected": true,
+        "evidence": "tmp/m3-01-fallback-negative.json"
+      }
+    },
+    {
+      "id": "M3-01-D",
+      "name": "DrainCheck requires .1s retry queue and blocks its backlog",
+      "passed": true,
+      "requiredRetryQueues": [
+        "1s",
+        "5s",
+        "30s",
+        "120s"
+      ],
+      "missingOneSecond": {
+        "exitCode": 1,
+        "rejected": true,
+        "message": "缺少预期重试队列 [security-model.dispatch.retry.1s]"
+      },
+      "backlogOneSecond": {
+        "exitCode": 1,
+        "rejected": true,
+        "blocking": "queue:security-model.dispatch.retry.1s ready=1 unacked=0"
+      },
+      "evidence": "tmp/m3-draincheck-1s-negative.json"
     }
   ],
   "postRunDatabase": {
@@ -178,6 +289,11 @@
     "migration-backend/src/main/java/com/securitymodel/application/task/RabbitDispatchConfiguration.java",
     "migration-backend/src/main/java/com/securitymodel/application/task/ExecutionFingerprintService.java",
     "docs/sdd/33-m3-acceptance.md",
-    "docs/sdd/33-m3-acceptance.json"
+    "docs/sdd/33-m3-acceptance.json",
+    "scripts/r4/R4.DrainCheck.ps1",
+    "scripts/dev/Test-SecurityModelStackScripts.ps1",
+    "tmp/m3-01-fallback-final.json",
+    "tmp/m3-01-fallback-negative.json",
+    "tmp/m3-draincheck-1s-negative.json"
   ]
 }
