@@ -29,7 +29,7 @@ public final class M3RedeliveryInjector {
     private M3RedeliveryInjector() {
     }
 
-    public static void main(String[] args) throws IOException, TimeoutException {
+    public static void main(String[] args) throws IOException, TimeoutException, InterruptedException {
         if (args.length < 9 || (args.length - 7) % 2 != 0) {
             throw new IllegalArgumentException(
                     "usage: host port vhost user pass exchange routingKey msgId payloadFile ...");
@@ -81,7 +81,6 @@ public final class M3RedeliveryInjector {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("messageId", messageId);
                 item.put("bytes", body.length);
-                item.put("payloadFile", payloadFile.toString());
                 published.add(item);
             }
         }

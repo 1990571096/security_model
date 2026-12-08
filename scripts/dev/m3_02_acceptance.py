@@ -221,20 +221,23 @@ def run_injector(topology, message_id, payload_path):
     work = OUT.parent / "injector-classes"
     work.mkdir(parents=True, exist_ok=True)
     compile_cmd = [JAVAC, "-encoding", "UTF-8", "-d", str(work), "-cp", AMQP_JAR, str(INJECTOR_SRC)]
-    compiled = subprocess.run(compile_cmd, capture_output=True, text=True, timeout=120)
+    compiled = subprocess.run(compile_cmd, capture_output=True, text=True, timeout=120,
+                              encoding="utf-8", errors="replace")
     if compiled.returncode != 0:
-        raise RuntimeError("injector compile failed: %s" % compiled.stderr[-2000:])
+        raise RuntimeError("injector compile failed: %s"
+                           % ((compiled.stderr or "")[-2000:]))
     classpath = str(work) + os.pathsep + AMQP_JAR
     if SLF4J_JAR and Path(SLF4J_JAR).exists():
         classpath += os.pathsep + SLF4J_JAR
     run_cmd = [JAVA, "-cp", classpath, "M3RedeliveryInjector",
                host, port, vhost, RABBIT_USER, RABBIT_PASSWORD, exchange, routing_key,
                message_id, str(payload_path)]
-    result = subprocess.run(run_cmd, capture_output=True, text=True, timeout=120)
-    text = result.stdout.strip()
+    result = subprocess.run(run_cmd, capture_output=True, text=True, timeout=120,
+                            encoding="utf-8", errors="replace")
+    text = (result.stdout or "").strip()
     if result.returncode != 0:
         raise RuntimeError("injector failed exit=%s stdout=%s stderr=%s"
-                           % (result.returncode, text, result.stderr[-2000:]))
+                           % (result.returncode, text, (result.stderr or "")[-2000:]))
     try:
         return json.loads(text)
     except Exception as error:  # noqa: BLE001
