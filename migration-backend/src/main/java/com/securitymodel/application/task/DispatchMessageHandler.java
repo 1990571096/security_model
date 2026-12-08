@@ -45,6 +45,7 @@ public class DispatchMessageHandler {
     private final String workerId;
     private final int claimSeconds;
     private final int maxRetries;
+    private final int gpuBusyRetryDelaySeconds;
 
     public DispatchMessageHandler(
             DispatchRuntimePolicy runtimePolicy,
@@ -59,7 +60,9 @@ public class DispatchMessageHandler {
             DispatchMetrics metrics,
             @Value("${security-model.dispatch.worker.id:}") String configuredWorkerId,
             @Value("${security-model.dispatch.worker.consumption-claim-seconds:300}") int claimSeconds,
-            @Value("${security-model.dispatch.worker.max-retries:3}") int maxRetries) {
+            @Value("${security-model.dispatch.worker.max-retries:3}") int maxRetries,
+            @Value("${security-model.dispatch.worker.gpu-busy-retry-delay-seconds:0}")
+            int gpuBusyRetryDelaySeconds) {
         this.runtimePolicy = runtimePolicy;
         this.outboxService = outboxService;
         this.consumptionService = consumptionService;
@@ -74,6 +77,7 @@ public class DispatchMessageHandler {
                 ? "worker-" + UUID.randomUUID() : configuredWorkerId;
         this.claimSeconds = claimSeconds;
         this.maxRetries = maxRetries;
+        this.gpuBusyRetryDelaySeconds = Math.max(0, Math.min(10, gpuBusyRetryDelaySeconds));
     }
 
     public Action handle(String payloadJson, int retryCount) {
@@ -181,7 +185,8 @@ public class DispatchMessageHandler {
             case TERMINAL:
                 return settle(event, claimToken, taskMapper.selectById(event.taskId()), "DISPATCH_UNCERTAIN");
             case BUSY:
-                return retry(event, payloadJson, retryCount, claimToken, "GPU_BUSY");
+                return retry(event, payloadJson, retryCount, claimToken, "GPU_BUSY",
+                        gpuBusyRetryDelaySeconds);
             case STALE:
                 return settle(event, claimToken, taskMapper.selectById(event.taskId()), "DISPATCH_STALE");
             case UNCERTAIN:
@@ -229,6 +234,11 @@ public class DispatchMessageHandler {
 
     private Action retry(DispatchEvent event, String payloadJson, int retryCount,
                          String claimToken, String code) {
+        return retry(event, payloadJson, retryCount, claimToken, code, 0);
+    }
+
+    private Action retry(DispatchEvent event, String payloadJson, int retryCount,
+                         String claimToken, String code, int delaySeconds) {
         if (retryCount >= maxRetries) {
             try {
                 // Converge the task and its dispatch intent first. The consumption ledger
@@ -276,8 +286,13 @@ public class DispatchMessageHandler {
             // ACK the stale delivery instead of hot-looping it.
             return Action.ACK;
         }
-        return publishDelayed(event, code,
-                () -> transport.publishRetry(event, payloadJson, retryCount + 1));
+        return publishDelayed(event, code, () -> {
+            if (delaySeconds > 0) {
+                transport.publishRetryAfter(event, payloadJson, retryCount + 1, delaySeconds);
+            } else {
+                transport.publishRetry(event, payloadJson, retryCount + 1);
+            }
+        });
     }
 
     private Action retryBrokerOnly(DispatchEvent event, String payloadJson, int retryCount,

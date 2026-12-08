@@ -38,7 +38,7 @@ class DispatchMessageHandlerTest {
 
     private final DispatchMessageHandler handler = new DispatchMessageHandler(policy, outboxService,
             consumptionService, intentService, coordinator, taskMapper, processRegistry, transport,
-            new ObjectMapper(), metrics, "worker-test", 300, 3);
+            new ObjectMapper(), metrics, "worker-test", 300, 3, 1);
 
     @Test
     void terminalTaskAcksOnlyAfterConsumptionRecordIsTerminal() {
@@ -114,7 +114,8 @@ class DispatchMessageHandlerTest {
                 .thenReturn(true);
 
         assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
-        verify(transport).publishRetry(any(), eq("{}"), eq(1));
+        verify(transport).publishRetryAfter(any(), eq("{}"), eq(1), eq(1));
+        verify(transport, never()).publishRetry(any(), anyString(), anyInt());
     }
 
     @Test

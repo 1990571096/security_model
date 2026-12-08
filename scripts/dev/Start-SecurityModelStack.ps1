@@ -21,6 +21,13 @@ param(
     [int]$QuotaMaxRunningTasksPerUser = 2,
     [string]$PythonExecutable = 'python',
     [string]$PythonScript = $env:SECURITY_MODEL_EXECUTOR_PYTHON_SCRIPT,
+    [string]$ExecutorWorkspace = '',
+    [string]$GpuSlotId = '',
+    [string]$WorkerOwnershipLockName = '',
+    [string]$WorkerId = '',
+    [int]$WorkerMaxRetries = 0,
+    [int]$GpuBusyRetryDelaySeconds = 0,
+    [hashtable]$WorkerEnvironment = @{},
     [long]$CleanupBudgetSeconds = 30,
     [long]$PersistBudgetSeconds = 30,
     [long]$AckBudgetSeconds = 30,
@@ -160,6 +167,12 @@ $commonArgs = @(
 # environment is not a durable contract across launchers.
 if (![string]::IsNullOrWhiteSpace($PythonScript)) {
     $commonArgs += "--security-model.executor.python.script=$PythonScript"
+    if ([string]::IsNullOrWhiteSpace($ExecutorWorkspace)) {
+        $ExecutorWorkspace = Join-Path ([IO.Path]::GetTempPath()) 'security-model-executor'
+    }
+    $ExecutorWorkspace = [IO.Path]::GetFullPath($ExecutorWorkspace)
+    $commonArgs += "--security-model.executor.workspace=$ExecutorWorkspace"
+    $commonArgs += "--security-model.executor.python.workspace=$ExecutorWorkspace"
 }
 
 function Assert-PortFree([int]$port, [string]$name) {
@@ -233,7 +246,32 @@ function Start-StackProcess([string]$name, [string]$role, [int]$port) {
     $log = Join-Path $StateRoot "$name.log"
     $err = Join-Path $StateRoot "$name.err.log"
     $env:SECURITY_MODEL_DISPATCH_ROLE = $role
+    if ($role -eq 'worker') {
+        foreach ($entry in $WorkerEnvironment.GetEnumerator()) {
+            if ([string]::IsNullOrWhiteSpace([string]$entry.Key)) {
+                throw 'WorkerEnvironment 不能包含空变量名'
+            }
+            Set-Item -Path ("Env:" + [string]$entry.Key) -Value ([string]$entry.Value)
+        }
+    }
     $args = $commonArgs + @("--server.port=$port", "--security-model.dispatch.role=$role")
+    if ($role -eq 'worker') {
+        if (![string]::IsNullOrWhiteSpace($GpuSlotId)) {
+            $args += "--security-model.executor.gpu.slot-id=$GpuSlotId"
+        }
+        if (![string]::IsNullOrWhiteSpace($WorkerOwnershipLockName)) {
+            $args += "--security-model.dispatch.worker.ownership-lock-name=$WorkerOwnershipLockName"
+        }
+        if (![string]::IsNullOrWhiteSpace($WorkerId)) {
+            $args += "--security-model.dispatch.worker.id=$WorkerId"
+        }
+        if ($WorkerMaxRetries -gt 0) {
+            $args += "--security-model.dispatch.worker.max-retries=$WorkerMaxRetries"
+        }
+        if ($GpuBusyRetryDelaySeconds -gt 0) {
+            $args += "--security-model.dispatch.worker.gpu-busy-retry-delay-seconds=$GpuBusyRetryDelaySeconds"
+        }
+    }
     if (![string]::IsNullOrWhiteSpace($PythonScript)) {
         # JVM system property is resolved before Spring's environment post-processing,
         # so it remains authoritative even when a launcher drops the child environment.
@@ -315,6 +353,9 @@ try {
         executionTimeoutSeconds = $ExecutionTimeoutSeconds
         quotaMaxRunningTasks = $QuotaMaxRunningTasks
         quotaMaxRunningTasksPerUser = $QuotaMaxRunningTasksPerUser
+        gpuSlotId = $(if ($Role -in @('all', 'worker') -and ![string]::IsNullOrWhiteSpace($GpuSlotId)) { $GpuSlotId } else { $null })
+        workerId = $(if ($Role -in @('all', 'worker') -and ![string]::IsNullOrWhiteSpace($WorkerId)) { $WorkerId } else { $null })
+        ownershipLockName = $(if ($Role -in @('all', 'worker') -and ![string]::IsNullOrWhiteSpace($WorkerOwnershipLockName)) { $WorkerOwnershipLockName } else { $null })
         pythonExecutable = $PythonExecutable
         ackBudgetChecked = $ackBudgetChecked
         ackBudget = $script:ackBudgetResult

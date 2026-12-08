@@ -100,8 +100,8 @@ jobs:
           python-version: "3.11"
       - name: Run adapter tests
         run: python -m unittest discover -s algorithm-runtime/vab/tests -v
-      - name: Parse M2 quota probes
-        run: python -m py_compile scripts/dev/m2_02_quota_stress.py scripts/dev/m2_02_quota_busy.py
+      - name: Parse M2 quota and M3 worker probes
+        run: python -m py_compile scripts/dev/m2_02_quota_stress.py scripts/dev/m2_02_quota_busy.py scripts/dev/m3_01_stub.py scripts/dev/m3_01_acceptance.py
 
   init-scripts:
     runs-on: ubuntu-latest
@@ -145,6 +145,7 @@ jobs:
             'scripts/dev/Start-SecurityModelStack.ps1',
             'scripts/dev/Stop-SecurityModelStack.ps1',
             'scripts/dev/Start-SecurityModelMultiInstance.ps1',
+            'scripts/dev/Start-SecurityModelM3.ps1',
             'scripts/dev/Stop-SecurityModelMultiInstance.ps1',
             'scripts/dev/Start-FrontendStatic.ps1',
             'scripts/dev/Stop-FrontendStatic.ps1',

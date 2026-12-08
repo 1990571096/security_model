@@ -163,7 +163,10 @@ class DispatchConfigBoundaryRabbitIT {
                 "SELECT lease_token FROM sys_gpu_lease WHERE slot_id = ?", String.class, SLOT_ID) == null
                 && "abandoned".equals(jdbc.queryForObject("""
                 SELECT status FROM sys_task_dispatch_intent WHERE task_id = ? AND run_id = ?
-                """, String.class, TASK_ID, RUN_ID)),
+                """, String.class, TASK_ID, RUN_ID))
+                && "terminal".equals(jdbc.queryForObject("""
+                SELECT status FROM sys_dispatch_consumption WHERE message_id = ?
+                """, String.class, messageId)),
                 10_000);
         assertEquals("abandoned", jdbc.queryForObject("""
                 SELECT status FROM sys_task_dispatch_intent WHERE task_id = ? AND run_id = ?
