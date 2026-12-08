@@ -79,6 +79,17 @@ jobs:
           cache: maven
       - name: Verify migration backend
         run: mvn -B -f migration-backend/pom.xml verify -Pmysql-it
+      - name: Annotate backend test failures
+        if: failure()
+        shell: bash
+        run: |
+          for f in migration-backend/target/surefire-reports/*.txt migration-backend/target/failsafe-reports/*.txt; do
+            [ -f "$f" ] || continue
+            if grep -Eq 'Failures: [1-9]|Errors: [1-9]' "$f"; then
+              summary=$(grep -E 'Tests run:|<<< (FAILURE|ERROR)' "$f" | head -20 | tr '\n' ' ')
+              echo "::error file=$f::${summary}"
+            fi
+          done
 
   python:
     runs-on: ubuntu-latest
