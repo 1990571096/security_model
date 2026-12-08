@@ -155,6 +155,17 @@ def marker_events():
     return result
 
 
+def worker_log_lines(worker, patterns):
+    log_path = Path(worker["stateRoot"]) / "worker.log"
+    if not log_path.exists():
+        return []
+    matched = []
+    for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if any(pattern in line for pattern in patterns):
+            matched.append(line.strip())
+    return matched
+
+
 def wait_until(predicate, timeout, interval=0.2):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -403,8 +414,26 @@ def main():
         remote_workers = {w["id"] for w in topology.get("workers", [])} - {owner_worker}
         remote_never_started = all(worker not in starts_by_worker for worker in remote_workers)
 
+        # The remote Worker must actually receive BOTH the original message and the
+        # same-round replay and defer each to the 120 s retry queue. Grep its app log for
+        # the two businessMessageIds being published onto the .120s queue.
+        defer_patterns = [original_message_id, replay_event["messageId"]]
+        worker_log_evidence = {
+            worker["id"]: worker_log_lines(worker, defer_patterns)
+            for worker in topology.get("workers", [])
+        }
+        result["workerLogEvidence"] = worker_log_evidence
+        remote_deferred_both = False
+        for remote_worker in remote_workers:
+            lines = worker_log_evidence.get(remote_worker, [])
+            if any(original_message_id in line and "120s" in line for line in lines) \
+                    and any(replay_event["messageId"] in line and "120s" in line for line in lines):
+                remote_deferred_both = True
+
         final_task_state = result["finalSnapshot"]["task"]
-        attempt_unchanged = final_task_state and final_task_state[2] == start_event.get("attempt")
+        attempt_unchanged = bool(
+            final_task_state and str(final_task_state[2]) == str(start_event.get("attempt"))
+        )
 
         mid_task = result["midSnapshot"]["task"]
         mid_replay = result["midSnapshot"]["replayLedger"]
@@ -436,6 +465,7 @@ def main():
         checks = {
             "pythonStartedOnce": python_started_once,
             "remoteWorkerNeverStarted": remote_never_started,
+            "remoteWorkerDeferredBoth": remote_deferred_both,
             "attemptUnchanged": attempt_unchanged,
             "w2DidNotPrematurelySettle": w2_did_not_prematurely_settle,
             "replayDeferredNotRetried": w2_did_not_prematurely_settle,
