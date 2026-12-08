@@ -127,4 +127,4 @@ M3 入口是新增脚本，M2 的 `Start-SecurityModelMultiInstance.ps1` 默认�
 - 全量测试：`mvn -B -f migration-backend/pom.xml verify -Pmysql-it`，启用真实 MySQL、RabbitMQ、Redis。最终源码（含 `gpu-busy-retry-delay-seconds` 默认值 0 和测试等待条件）结果为 **411 单测 + 147 集成测试，0 失败、0 错误、0 跳过，BUILD SUCCESS**，日志见 `tmp/m3-full-verify4.log`。
 - 此前 `m3-full-verify2.log`、`m3-full-verify3.log` 也均为全绿；`verify4` 是提交前最终源码的结果。
 - CI 在源码和文档提交后执行，先固定源码再回填结果。
-- CI run `47995476469`，提交 `05a1756`（源码提交 `f4ba163` 加本文档提交）：`python`、`frontend`、`deployment-scripts`、`backend`、`init-scripts` 五个 Job 全部成功。此后仅回填本 CI 记录，源码未再改动。链接：`https://github.com/1990571096/security_model/actions/runs/47995476469`。
+- 最终送审头 `4c97247` 的 CI run `47996920316`，`python`、`frontend`、`deployment-scripts`、`backend`、`init-scripts` 五个 Job 全部成功；更早的 `05a1756` run `47995476469` 也为五个 Job 成功。此后仅回填 CI 记录，源码未再改动。链接：`https://github.com/1990571096/security_model/actions/runs/47996920316`。
