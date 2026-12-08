@@ -6,6 +6,7 @@ import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 
 import java.sql.SQLException;
 import java.sql.SQLTimeoutException;
@@ -70,11 +71,23 @@ public final class TransientDatabaseFailure {
                     || current instanceof SQLTransientConnectionException) {
                 return true;
             }
+            // A lost COMMIT acknowledgement can surface as a failed rollback: the connection
+            // died after the server may already have committed. The outcome is unknown, so the
+            // client must retry with the same idempotency key instead of receiving a 500.
+            if (current instanceof TransactionSystemException
+                    && current.getMessage() != null
+                    && current.getMessage().contains("JDBC rollback failed")) {
+                return true;
+            }
             if (current instanceof SQLException sqlException) {
                 String state = sqlException.getSQLState();
                 // SQLSTATE class 08 is connection exception; 08001/08004/08006 are the
-                // transient handshake and connection-failure variants.
+                // transient handshake and connection-failure variants. Hikari's closed
+                // proxy connection reports no SQLSTATE, only "Connection is closed".
                 if (state != null && state.startsWith("08")) {
+                    return true;
+                }
+                if ("Connection is closed".equals(sqlException.getMessage())) {
                     return true;
                 }
             }

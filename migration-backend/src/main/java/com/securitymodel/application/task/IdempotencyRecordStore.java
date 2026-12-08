@@ -66,10 +66,14 @@ public class IdempotencyRecordStore {
         }
     }
 
-    /** Releases a failed/rolled-back key; runs in its own transaction so it survives rollback. */
+    /**
+     * Releases only this attempt's {@code processing} claim; a {@code succeeded} row is
+     * immutable here because its business transaction may have committed even when the
+     * client never received the commit acknowledgement.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void delete(Long recordId) {
-        mapper.deleteById(recordId);
+    public boolean deleteProcessing(Long recordId) {
+        return mapper.deleteProcessingById(recordId) == 1;
     }
 
     public static boolean isDuplicate(DuplicateKeyException exception) {

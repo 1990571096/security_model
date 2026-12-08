@@ -64,4 +64,15 @@ public interface RequestIdempotencyMapper extends BaseMapper<RequestIdempotencyR
                       @Param("body") String body,
                       @Param("resourceId") Long resourceId,
                       @Param("now") LocalDateTime now);
+
+    /**
+     * Remove only this attempt's uncommitted claim. A commit whose acknowledgement was lost
+     * may already have written {@code succeeded}; that row must survive so a replay on the
+     * other API can return the original response.
+     */
+    @org.apache.ibatis.annotations.Delete("""
+            DELETE FROM sys_request_idempotency
+            WHERE record_id = #{recordId} AND status = 'processing'
+            """)
+    int deleteProcessingById(@Param("recordId") Long recordId);
 }

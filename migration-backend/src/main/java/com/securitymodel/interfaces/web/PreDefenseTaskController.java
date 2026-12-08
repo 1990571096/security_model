@@ -1,5 +1,6 @@
 package com.securitymodel.interfaces.web;
 
+import com.securitymodel.application.task.BusinessTransactionStartException;
 import com.securitymodel.application.task.PreDefenseTaskCommand;
 import com.securitymodel.application.task.PreDefenseTaskCommandService;
 import com.securitymodel.application.task.IdempotencyResult;
@@ -8,6 +9,8 @@ import com.securitymodel.application.task.TransientDatabaseFailure;
 import com.securitymodel.domain.task.PreDefenseTask;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -19,6 +22,8 @@ import java.util.function.Supplier;
 @RestController
 @RequestMapping("/api/pre-defense")
 public class PreDefenseTaskController {
+
+    private static final Logger log = LoggerFactory.getLogger(PreDefenseTaskController.class);
 
     private final PreDefenseTaskCommandService taskCommandService;
     private final RequestIdempotencyService idempotencyService;
@@ -75,7 +80,7 @@ public class PreDefenseTaskController {
     public ResponseEntity<JsonNode> start(
             @PathVariable Long taskId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
-        return executeTransientAware(() -> idempotencyService.execute("task.start", idempotencyKey,
+        return executeTransientAware(taskId, () -> idempotencyService.execute("task.start", idempotencyKey,
                 Map.of("taskId", taskId), taskId,
                 () -> new IdempotencyResult(200, objectMapper.valueToTree(taskCommandService.start(taskId)))));
     }
@@ -84,7 +89,7 @@ public class PreDefenseTaskController {
     public ResponseEntity<JsonNode> retry(
             @PathVariable Long taskId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
-        return executeTransientAware(() -> idempotencyService.execute("task.retry", idempotencyKey,
+        return executeTransientAware(taskId, () -> idempotencyService.execute("task.retry", idempotencyKey,
                 Map.of("taskId", taskId), taskId,
                 () -> new IdempotencyResult(200, objectMapper.valueToTree(taskCommandService.retry(taskId)))));
     }
@@ -95,19 +100,31 @@ public class PreDefenseTaskController {
      * failures, so classify them after the transaction boundary and return the retryable
      * 503 contract instead of the generic 500. Other database errors still fall through.
      */
-    private ResponseEntity<JsonNode> executeTransientAware(Supplier<IdempotencyResult> action) {
+    private ResponseEntity<JsonNode> executeTransientAware(Long taskId,
+                                                           Supplier<IdempotencyResult> action) {
         try {
             IdempotencyResult result = action.get();
             return ResponseEntity.status(result.status()).body(result.body());
         } catch (RuntimeException exception) {
+            if (exception instanceof BusinessTransactionStartException) {
+                log.warn("task command transient failure taskId={} stage=business-transaction-start",
+                        taskId, exception);
+                return busyResponse();
+            }
             if (TransientDatabaseFailure.isServiceUnavailable(exception)) {
-                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(
-                        objectMapper.valueToTree(Map.of(
-                                "code", "TASK_QUOTA_BUSY",
-                                "message", "服务繁忙，请稍后重试")));
+                log.warn("task command transient failure taskId={} stage=before-business-transaction",
+                        taskId, exception);
+                return busyResponse();
             }
             throw exception;
         }
+    }
+
+    private ResponseEntity<JsonNode> busyResponse() {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(
+                objectMapper.valueToTree(Map.of(
+                        "code", "TASK_QUOTA_BUSY",
+                        "message", "服务繁忙，请稍后重试")));
     }
 
     @PostMapping("/cancel/{taskId}")

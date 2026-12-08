@@ -6,6 +6,7 @@ import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.BadSqlGrammarException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
 
 import java.sql.SQLException;
 import java.sql.SQLTransientConnectionException;
@@ -48,6 +49,15 @@ class TransientDatabaseFailureTest {
         CannotGetJdbcConnectionException exception = new CannotGetJdbcConnectionException(
                 "Failed to obtain JDBC Connection",
                 new SQLTransientConnectionException("Connection is not available"));
+
+        assertThat(TransientDatabaseFailure.isConnectionUnavailable(exception)).isTrue();
+        assertThat(TransientDatabaseFailure.isServiceUnavailable(exception)).isTrue();
+    }
+
+    @Test
+    void classifiesUnknownCommitOutcomeAsServiceUnavailable() {
+        TransactionSystemException exception = new TransactionSystemException(
+                "JDBC rollback failed", new SQLException("Connection is closed"));
 
         assertThat(TransientDatabaseFailure.isConnectionUnavailable(exception)).isTrue();
         assertThat(TransientDatabaseFailure.isServiceUnavailable(exception)).isTrue();

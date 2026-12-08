@@ -32,12 +32,13 @@ public class RequestIdempotencyService {
     private final CurrentUserService currentUserService;
     private final ObjectMapper objectMapper;
     private final long inFlightWaitMillis;
+    private final long preBusinessDelayMillis;
     private final TransactionTemplate businessTransaction;
 
     public RequestIdempotencyService(IdempotencyRecordStore store,
                                      CurrentUserService currentUserService,
                                      ObjectMapper objectMapper) {
-        this(store, currentUserService, objectMapper, 0, null);
+        this(store, currentUserService, objectMapper, 0, 0, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -47,11 +48,14 @@ public class RequestIdempotencyService {
             ObjectMapper objectMapper,
             @org.springframework.beans.factory.annotation.Value(
                     "${security-model.idempotency.in-flight-wait-ms:5000}") long inFlightWaitMillis,
+            @org.springframework.beans.factory.annotation.Value(
+                    "${security-model.idempotency.pre-business-delay-ms:0}") long preBusinessDelayMillis,
             PlatformTransactionManager transactionManager) {
         this.store = store;
         this.currentUserService = currentUserService;
         this.objectMapper = objectMapper;
         this.inFlightWaitMillis = Math.max(0, inFlightWaitMillis);
+        this.preBusinessDelayMillis = Math.max(0, preBusinessDelayMillis);
         this.businessTransaction = transactionManager == null ? null : new TransactionTemplate(transactionManager);
         if (this.businessTransaction != null) {
             this.businessTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
@@ -163,16 +167,29 @@ public class RequestIdempotencyService {
         if (businessTransaction == null) {
             return completeInTransaction(record, resourceId, action);
         }
+        // Fault-injection observation window: default 0. A probe can set a short delay so a
+        // competing request occupies the pool after authentication/claim and before this
+        // transaction opens, without changing the production path.
+        sleepBeforeBusinessTransaction();
+        java.util.concurrent.atomic.AtomicBoolean callbackEntered =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
         IdempotencyResult result;
         try {
-            result = businessTransaction.execute(status ->
-                    completeInTransaction(record, resourceId, action));
+            result = businessTransaction.execute(status -> {
+                callbackEntered.set(true);
+                return completeInTransaction(record, resourceId, action);
+            });
         } catch (RuntimeException exception) {
-            // Transaction creation can fail before the action runs and before the rollback
-            // callback is registered. Remove the claim so the same idempotency key can be
-            // replayed once the pool recovers, but never replace the original failure.
+            boolean startFailure = !callbackEntered.get()
+                    && TransientDatabaseFailure.isServiceUnavailable(exception);
+            // A start failure never ran the business action: this claim is uncommitted and may
+            // be removed. A commit failure is different: the database may already have
+            // committed the succeeded record, so the conditional delete must leave it intact.
             if (TransientDatabaseFailure.isServiceUnavailable(exception)) {
                 cleanupClaim(record.getRecordId(), exception);
+            }
+            if (startFailure) {
+                throw new BusinessTransactionStartException(exception);
             }
             throw exception;
         }
@@ -182,9 +199,26 @@ public class RequestIdempotencyService {
         return result;
     }
 
+    private void sleepBeforeBusinessTransaction() {
+        if (preBusinessDelayMillis <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(preBusinessDelayMillis);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new TaskCommandException("IDEMPOTENCY_DELAY_INTERRUPTED: 幂等事务等待被中断");
+        }
+    }
+
     private void cleanupClaim(Long recordId, RuntimeException original) {
         try {
-            store.delete(recordId);
+            boolean deleted = store.deleteProcessing(recordId);
+            if (!deleted) {
+                // The row is already succeeded (commit acknowledgement lost) or failed. Keep
+                // it: a cross-instance replay must be able to return the committed response.
+                log.info("幂等占位已不是 processing，保留已有记录: recordId={}", recordId);
+            }
         } catch (RuntimeException cleanupFailure) {
             log.warn("幂等占位清理失败，保留原始异常: recordId={}, original={}, cleanup={}",
                     recordId, original.toString(), cleanupFailure.toString());
@@ -228,7 +262,7 @@ public class RequestIdempotencyService {
                     public void afterCompletion(int status) {
                         if (status == org.springframework.transaction.support.TransactionSynchronization.STATUS_ROLLED_BACK) {
                             try {
-                                store.delete(recordId);
+                                store.deleteProcessing(recordId);
                             } catch (RuntimeException ignored) {
                                 // The stale-row reconciler remains the last resort.
                             }

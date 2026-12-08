@@ -370,6 +370,27 @@ class MySqlTaskPersistenceIT {
     }
 
     @Test
+    void conditionalClaimDeleteNeverRemovesASucceededResponse() {
+        LocalDateTime now = LocalDateTime.now();
+        com.securitymodel.domain.task.RequestIdempotencyRecord succeeded =
+                idempotency(9L, "task.start", "commit-ack-lost", "hash-s", now, now.plusHours(24));
+        idempotencyMapper.insert(succeeded);
+        assertEquals(1, idempotencyMapper.markSucceeded(succeeded.getRecordId(), 200,
+                "{\"status\":\"running\"}", 41L, now));
+        assertEquals(0, idempotencyMapper.deleteProcessingById(succeeded.getRecordId()),
+                "a succeeded row must survive a late cleanup after an unknown commit outcome");
+        assertEquals("succeeded", jdbc.queryForObject(
+                "SELECT status FROM sys_request_idempotency WHERE record_id = ?",
+                String.class, succeeded.getRecordId()));
+
+        com.securitymodel.domain.task.RequestIdempotencyRecord processing =
+                idempotency(9L, "task.start", "never-committed", "hash-p", now, now.plusHours(24));
+        idempotencyMapper.insert(processing);
+        assertEquals(1, idempotencyMapper.deleteProcessingById(processing.getRecordId()));
+        assertNull(idempotencyMapper.findByKey(9L, "task.start", "never-committed", now));
+    }
+
+    @Test
     void idempotencyKeyIsScopedByOwnerAndExpiry() {
         LocalDateTime now = LocalDateTime.now();
         com.securitymodel.domain.task.RequestIdempotencyRecord first = idempotency(7L, "task.start", "k1",
