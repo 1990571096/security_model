@@ -23,6 +23,8 @@ public class ExecutionFingerprintService {
     private final String pythonScript;
     private final boolean fingerprintContent;
     private final long maxBytes;
+    @Value("${security-model.executor.python.fingerprint-workspace:}")
+    private String fingerprintWorkspace;
 
     public ExecutionFingerprintService(
             ObjectMapper objectMapper,
@@ -55,7 +57,8 @@ public class ExecutionFingerprintService {
         runtime.put("timezone", ZoneId.systemDefault().toString());
         runtime.put("pythonExecutable", pythonExecutable);
         runtime.put("pythonScript", pythonScript);
-        runtime.put("executorWorkspace", workspace);
+        runtime.put("executorWorkspace",
+                StringUtils.hasText(fingerprintWorkspace) ? fingerprintWorkspace : workspace);
         runtime.set("datasetFingerprint", fingerprint(request.getDataset()));
         runtime.set("algorithmFingerprint", fingerprint(request.getAlgorithm()));
         runtime.set("hyperParameterFingerprint", fingerprint(request.getHyperParameter()));

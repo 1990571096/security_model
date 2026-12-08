@@ -65,6 +65,11 @@ if ($PrepareDatabase) {
 $stamp = Get-Date -Format 'yyyyMMddHHmmss'
 $queue = "security-model.m3.dispatch.worker.$stamp"
 $retryPrefix = "security-model.m3.dispatch.retry.$stamp."
+$exchange = "security-model.m3.dispatch.exchange.$stamp"
+$routingKey = "task.m3.$stamp.dispatch"
+$deadLetterExchange = "security-model.m3.dlx.$stamp"
+$deadLetterQueue = "security-model.m3.dlq.$stamp"
+$deadLetterRoutingKey = "task.m3.$stamp.dead"
 $slot1 = if ($Topology -eq 'DualSlot') { 'm3-slot-a' } else { 'm3-slot-shared' }
 $slot2 = if ($Topology -eq 'DualSlot') { 'm3-slot-b' } else { 'm3-slot-shared' }
 
@@ -85,12 +90,18 @@ $common = @{
     RabbitCtl = $RabbitCtl
     DispatchQueue = $queue
     RetryQueuePrefix = $retryPrefix
+    DispatchExchange = $exchange
+    DispatchRoutingKey = $routingKey
+    DeadLetterExchange = $deadLetterExchange
+    DeadLetterQueue = $deadLetterQueue
+    DeadLetterRoutingKey = $deadLetterRoutingKey
     JarPath = $JarPath
     HealthTimeoutSeconds = $HealthTimeoutSeconds
     QuotaMaxRunningTasks = 10
     QuotaMaxRunningTasksPerUser = 10
     PythonExecutable = $PythonExecutable
     PythonScript = $stub
+    FingerprintWorkspace = "worker-local/$SchemaName"
 }
 $apiAState = Join-Path $StateRoot 'api-a'
 $apiBState = Join-Path $StateRoot 'api-b'
@@ -127,10 +138,13 @@ function Start-M3Worker([string]$name, [int]$port, [string]$slot, [string]$lockN
         M3_STUB_WORKER_ID = $workerId
     }
     Write-Host "starting $name workerId=$workerId port=$port slot=$slot lock=$lockName"
+    $workspace = Join-Path $stateRoot 'executor'
+    New-Item -ItemType Directory -Force -Path $workspace | Out-Null
     & (Join-Path $PSScriptRoot 'Start-SecurityModelStack.ps1') @common `
         -Role worker -WorkerPort $port -StateRoot $stateRoot -InstanceId $workerId `
         -GpuSlotId $slot -WorkerOwnershipLockName $lockName -WorkerId $workerId `
-        -WorkerMaxRetries 20 -GpuBusyRetryDelaySeconds 1 -WorkerEnvironment $workerEnv
+        -WorkerMaxRetries 20 -GpuBusyRetryDelaySeconds 1 -WorkerEnvironment $workerEnv `
+        -ExecutorWorkspace $workspace
 }
 
 try {
@@ -182,6 +196,11 @@ try {
         topology = "m3-01 $Topology"
         queue = $queue
         retryQueuePrefix = $retryPrefix
+        dispatchExchange = $exchange
+        dispatchRoutingKey = $routingKey
+        deadLetterExchange = $deadLetterExchange
+        deadLetterQueue = $deadLetterQueue
+        deadLetterRoutingKey = $deadLetterRoutingKey
         instanceIds = @{ apiA = $apiA.instanceId; apiB = $apiB.instanceId }
         lb = [ordered]@{ port = $LbPort; pid = $lb.Id; statusUrl = "http://127.0.0.1:$LbPort/__lb/status" }
         apiA = [ordered]@{ port = $ApiAPort; pid = $apiA.processes[0].pid; stateRoot = $apiAState }

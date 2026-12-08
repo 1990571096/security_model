@@ -14,6 +14,7 @@ Environment:
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +37,7 @@ ALGORITHM_ID = int(os.environ.get("M3_ALGORITHM_ID") or "14")
 TOPOLOGY = os.environ.get("M3_TOPOLOGY") or "DualSlot"
 OUT = Path(os.environ.get("M3_OUT") or "tmp/m3-01-acceptance.json")
 TIMEOUT = int(os.environ.get("M3_TIMEOUT") or "60")
+MAX_TOTAL_SECONDS = int(os.environ.get("M3_MAX_TOTAL_SECONDS") or "60")
 KEEP_RUNNING = (os.environ.get("M3_KEEP_RUNNING") or "").lower() == "true"
 STOP_SCRIPT = Path(r"F:\Study\postgraduate\毕业论文\security_model\scripts\dev\Stop-SecurityModelMultiInstance.ps1")
 PS_EXE = os.environ.get("M3_POWERSHELL") or shutil.which("pwsh") or "pwsh"
@@ -126,6 +128,15 @@ def marker_events():
     return result
 
 
+def worker_log_text(topology):
+    texts = []
+    for worker in topology.get("workers", []):
+        path = Path(worker["stateRoot"]) / "worker.log"
+        if path.exists():
+            texts.append(path.read_text(encoding="utf-8", errors="replace"))
+    return "\n".join(texts)
+
+
 def wait_until(predicate, timeout, interval=0.2):
     deadline = time.time() + timeout
     while time.time() < deadline:
@@ -168,11 +179,190 @@ def stop_stack():
     }
 
 
+def queue_counts(vhost):
+    ctl = os.environ.get("M3_RABBIT_CTL")
+    node = os.environ.get("M3_RABBIT_NODE")
+    if not ctl or not node:
+        return None
+    env = dict(os.environ)
+    env.setdefault("ERLANG_HOME", r"C:\Program Files\Erlang OTP")
+    shell = os.environ.get("COMSPEC", "cmd.exe")
+    command = [shell, "/c", ctl, "-q", "-n", node,
+               "list_queues", "--formatter", "json", "name", "messages"]
+    result = subprocess.run(command, capture_output=True, text=True, env=env, timeout=30)
+    text = result.stdout
+    start = text.find("[")
+    if result.returncode != 0 or start < 0:
+        raise RuntimeError("rabbitmqctl list_queues failed: %s%s"
+                           % (result.stdout[-500:], result.stderr[-500:]))
+    return {row["name"]: int(row["messages"]) for row in json.loads(text[start:])}
+
+
+def run_m2_fallback(topology):
+    """Start the M2 single-Worker launcher and prove one new task is isolated."""
+    m2_state = Path(os.environ.get("M3_M2_STATE_ROOT")
+                    or (STATE_ROOT.parent / ("m2-fallback-" + str(int(time.time())))))
+    m2_port = os.environ.get("M3_M2_API_PORT") or "31080"
+    vhost = os.environ.get("M3_VHOST") or topology.get("rabbit", {}).get("vhost") or "/"
+    marker = m2_state / "fallback-events.jsonl"
+    m2_state.mkdir(parents=True, exist_ok=True)
+    start_script = Path(__file__).with_name("Start-SecurityModelMultiInstance.ps1")
+    stop_script = Path(__file__).with_name("Stop-SecurityModelMultiInstance.ps1")
+    stub = Path(__file__).with_name("m3_01_stub.py")
+    python = os.environ.get("M3_PYTHON") or sys.executable
+    before = queue_counts(vhost)
+    result = {
+        "stateRoot": str(m2_state),
+        "vhost": vhost,
+        "queueCountBefore": before,
+        "task": None,
+        "events": [],
+        "stopped": None,
+    }
+    env = dict(os.environ)
+    env.update({
+        "SECURITY_MODEL_EXECUTOR_PYTHON_SCRIPT": str(stub),
+        "M3_STUB_MARKER": str(marker),
+        "M3_STUB_WORKER_ID": "worker-m2",
+        "M3_STUB_SECONDS": "3",
+        "R4_PYTHON_MODE": "sleep",
+        "R4_PYTHON_SLEEP_SECONDS": "3",
+    })
+    try:
+        command = [
+            PS_EXE, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(start_script),
+            "-SchemaName", DB, "-StateRoot", str(m2_state), "-RabbitVhost", vhost,
+            "-DbPassword", DB_PASSWORD or "", "-PythonExecutable", python,
+        ]
+        jwt = os.environ.get("M3_JWT_SECRET") or os.environ.get("SECURITY_MODEL_JWT_SECRET")
+        if jwt:
+            command.extend(["-JwtSecret", jwt])
+        for key, param in (("M3_RABBIT_NODE", "-RabbitNode"), ("M3_RABBIT_CTL", "-RabbitCtl")):
+            if os.environ.get(key):
+                command.extend([param, os.environ[key]])
+        started = None
+        start_log = m2_state / "start.log"
+        with start_log.open("w", encoding="utf-8") as handle:
+            started = subprocess.run(
+                command, stdout=handle, stderr=subprocess.STDOUT, env=env, timeout=300
+            )
+        start_text = start_log.read_text(encoding="utf-8", errors="replace")
+        result["start"] = {
+            "exitCode": started.returncode,
+            "stdout": start_text[-2000:],
+            "stderr": "",
+        }
+        if started.returncode != 0:
+            raise RuntimeError("M2 fallback start failed")
+
+        token = None
+        deadline = time.time() + 90
+        while time.time() < deadline:
+            status, body, _ = request(m2_port, "POST", "/auth/login",
+                                      {"username": "admin", "password": "123456"})
+            if status == 200:
+                token = json.loads(body)["token"]
+                break
+            time.sleep(0.5)
+        if not token:
+            raise RuntimeError("M2 fallback login did not become ready")
+
+        stamp = str(int(time.time()))
+        status, body, instance = request(
+            m2_port, "POST", "/api/pre-defense", payload("M3-01 fallback " + stamp),
+            {"Authorization": token, "Idempotency-Key": "m3-01-fallback-create-" + stamp},
+        )
+        task_id = None
+        try:
+            task_id = str(json.loads(body).get("taskId"))
+        except Exception:  # noqa: BLE001
+            pass
+        if status != 201 or not task_id:
+            raise RuntimeError("M2 fallback create failed status=%s body=%s" % (status, body))
+        status, body, instance = request(
+            m2_port, "POST", "/api/pre-defense/start/%s" % task_id, None,
+            {"Authorization": token, "Idempotency-Key": "m3-01-fallback-start-" + stamp},
+        )
+        result["task"] = {"taskId": task_id, "createStatus": 201,
+                          "startStatus": status, "startInstance": instance,
+                          "startBody": body[:300]}
+        if status != 200:
+            raise RuntimeError("M2 fallback start failed status=%s body=%s" % (status, body))
+
+        def terminal():
+            rows = mysql("SELECT status FROM sys_pre_defense WHERE task_id = %s" % task_id)
+            return rows[0][0] if rows else None
+
+        def terminal_status():
+            status = terminal()
+            return status if status in ("success", "failed", "canceled") else None
+
+        task_status = wait_until(terminal_status, 30, 0.3)
+        if task_status != "success":
+            raise RuntimeError("M2 fallback task did not succeed: %s" % terminal())
+        result["task"]["status"] = terminal()
+        result["task"]["marker"] = str(marker)
+        result["events"] = read_markers({"eventLog": str(marker)})
+        starts = [e for e in result["events"] if e.get("event") == "start"]
+        ends = [e for e in result["events"] if e.get("event") == "end"]
+        result["task"]["startCount"] = len(starts)
+        result["task"]["endCount"] = len(ends)
+        result["task"]["identityMatched"] = (
+            len(starts) == 1 and len(ends) == 1
+            and (starts[0].get("taskId"), starts[0].get("runId"),
+                 str(starts[0].get("attempt")), starts[0].get("pid"))
+            == (ends[0].get("taskId"), ends[0].get("runId"),
+                str(ends[0].get("attempt")), ends[0].get("pid"))
+        )
+    finally:
+        if m2_state.exists():
+            stopped = subprocess.run([
+                PS_EXE, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(stop_script),
+                "-StateRoot", str(m2_state), "-Force", "-DbPassword", DB_PASSWORD or "",
+            ], capture_output=True, text=True, timeout=180)
+            result["stopped"] = {
+                "exitCode": stopped.returncode,
+                "stdout": stopped.stdout[-2000:],
+                "stderr": stopped.stderr[-1000:],
+            }
+    after = queue_counts(vhost)
+    result["queueCountAfter"] = after
+    m3_names = [topology.get("queue"), topology.get("deadLetterQueue")]
+    prefix = topology.get("retryQueuePrefix") or ""
+    m3_names.extend([prefix + suffix for suffix in ("1s", "5s", "30s", "120s")])
+    m3_names = [name for name in m3_names if name]
+    result["m3QueueDelta"] = {
+        name: (after or {}).get(name, 0) - (before or {}).get(name, 0)
+        for name in m3_names
+    }
+    result["onlyM2Queue"] = bool(
+        before is not None and after is not None
+        and all(delta <= 0 for delta in result["m3QueueDelta"].values())
+    )
+    result["passed"] = bool(
+        result.get("task")
+        and result["task"].get("status") == "success"
+        and result["task"].get("startCount") == 1
+        and result["task"].get("endCount") == 1
+        and result["task"].get("identityMatched")
+        and result["onlyM2Queue"]
+        and result.get("stopped", {}).get("exitCode") == 0
+    )
+    return result
+
+
 def main():
     if not (STATE_ROOT / "topology.json").exists():
         raise SystemExit("topology.json missing under %s" % STATE_ROOT)
     topology = read_json(STATE_ROOT / "topology.json")
     token = login()
+    validate_status, validate_body, _ = request(
+        PORTS[0], "POST", "/api/dataset/%s/validate" % DATASET_ID, None,
+        {"Authorization": token},
+    )
+    if validate_status not in (200, 201):
+        raise SystemExit("dataset validation failed status=%s body=%s"
+                         % (validate_status, validate_body[:500]))
     stamp = str(int(time.time()))
     created = []
     for index in range(6):
@@ -226,6 +416,7 @@ def main():
     poller.start()
     markers_before = marker_events()
     starts = []
+    first_submit = time.time()
     try:
         # Start two tasks first so both Workers have a chance to hold their own slot.
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -260,6 +451,10 @@ def main():
         statuses = wait_until(all_terminal, TIMEOUT, 0.5)
         if not statuses:
             raise RuntimeError("tasks did not reach terminal state within %ss" % TIMEOUT)
+        first_submit_to_terminal = round(time.time() - first_submit, 3)
+        if first_submit_to_terminal > MAX_TOTAL_SECONDS:
+            raise RuntimeError("first submit to all terminal exceeded %ss: %ss"
+                               % (MAX_TOTAL_SECONDS, first_submit_to_terminal))
 
         def all_markers():
             events = marker_events()
@@ -293,13 +488,24 @@ def main():
         starts_events = [e for e in entries if e["event"] == "start"]
         ends = [e for e in entries if e["event"] == "end"]
         launch_count = len(starts_events)
+        end_count = len(ends)
         start_at = starts_events[0]["at"] if starts_events else None
         end_at = ends[0]["at"] if ends else None
         slot = starts_events[0].get("gpuSlotId") if starts_events else None
         worker = starts_events[0].get("workerId") if starts_events else None
+
+        def identity(event):
+            return (event.get("workerId"), event.get("runId"), str(event.get("attempt")),
+                    event.get("pid"), event.get("gpuSlotId"))
+
+        identity_matched = (
+            launch_count == 1 and end_count == 1
+            and identity(starts_events[0]) == identity(ends[0])
+        )
         per_task.append({
             "taskId": task_id, "status": statuses.get(task_id), "workerId": worker,
-            "gpuSlotId": slot, "launchCount": launch_count,
+            "gpuSlotId": slot, "launchCount": launch_count, "endCount": end_count,
+            "identityMatched": identity_matched,
             "startedAt": start_at, "finishedAt": end_at,
         })
         if start_at and end_at and slot:
@@ -343,18 +549,43 @@ def main():
         }
 
     all_success = all(item["status"] == "success" for item in per_task)
-    exactly_once = all(item["launchCount"] == 1 for item in per_task)
+    exactly_once = all(item["launchCount"] == 1 and item["endCount"] == 1
+                       and item["identityMatched"] for item in per_task)
     both_workers = all(activity["started"] > 0 for activity in worker_activity.values())
     active_slots = sorted(occupancy["peakBySlot"])
+    expected_slots = 2 if TOPOLOGY == "DualSlot" else 1
+    expected_peak = 2 if TOPOLOGY == "DualSlot" else 1
+    every_slot_peak_one = (
+        len(active_slots) == expected_slots
+        and occupancy["peakTotal"] == expected_peak
+        and all(count == 1 for count in occupancy["peakBySlot"].values())
+    )
+    slot_peak_ok = every_slot_peak_one
+    dual_overlap = max_overlap_all >= 2 if TOPOLOGY == "DualSlot" else False
+    same_slot_exclusive = max_overlap_all <= 1 if TOPOLOGY == "SameSlot" else True
+
+    log_text = worker_log_text(topology)
+    no_route_count = log_text.count("NO_ROUTE") + log_text.count("RABBIT_UNROUTABLE")
+    gpu_busy_count = log_text.count("GPU_BUSY")
+    retry_1s_lines = [line for line in log_text.splitlines()
+                      if "RabbitMQ 发布已确认" in line
+                      and re.search(r"routingKey=.*\.1s(?:\s|$)", line)]
+    retry_exhausted_count = log_text.count("DISPATCH_RETRY_EXHAUSTED")
+    retry_ok = no_route_count == 0 and retry_exhausted_count == 0
     if TOPOLOGY == "SameSlot":
-        slot_peak_ok = occupancy["peakTotal"] <= 1 and max_overlap_all <= 1
-        dual_overlap = False
-    else:
-        slot_peak_ok = occupancy["peakTotal"] == 2 and len(active_slots) == 2
-        dual_overlap = max_overlap_all >= 2
+        retry_ok = retry_ok and gpu_busy_count > 0 and len(retry_1s_lines) > 0
+    retry_evidence = {
+        "noRouteCount": no_route_count,
+        "gpuBusyCount": gpu_busy_count,
+        "retry1sPublishCount": len(retry_1s_lines),
+        "retryExhaustedCount": retry_exhausted_count,
+        "retry1sSamples": retry_1s_lines[:3],
+    }
+
     no_blocked = mysql("SELECT COUNT(*) FROM sys_gpu_lease WHERE blocked_at IS NOT NULL")[0][0] == "0"
     passed = bool(all_success and exactly_once and both_workers and slot_peak_ok
-                  and no_blocked and (dual_overlap if TOPOLOGY == "DualSlot" else True))
+                  and no_blocked and retry_ok and same_slot_exclusive
+                  and (dual_overlap if TOPOLOGY == "DualSlot" else True))
 
     result = {
         "passed": passed,
@@ -378,13 +609,26 @@ def main():
         "maxOverlapAllFromStub": max_overlap_all,
         "bothWorkersExecuted": both_workers,
         "everyTaskExactlyOnce": exactly_once,
+        "everyTaskExactlyOneMatchedPair": exactly_once,
+        "everySlotPeakOne": every_slot_peak_one,
+        "firstSubmitToTerminalSeconds": first_submit_to_terminal,
+        "maxTotalSeconds": MAX_TOTAL_SECONDS,
         "allTasksSuccess": all_success,
         "slotPeakAssertion": slot_peak_ok,
         "dualOverlapAssertion": dual_overlap if TOPOLOGY == "DualSlot" else None,
+        "sameSlotExclusiveAssertion": same_slot_exclusive if TOPOLOGY == "SameSlot" else None,
+        "retryEvidence": retry_evidence,
+        "retryAssertion": retry_ok,
         "noBlockedLease": no_blocked,
         "stopped": stopped,
         "finishedAt": utc_now(),
     }
+    if (os.environ.get("M3_RUN_FALLBACK") or "").lower() == "true":
+        try:
+            result["fallback"] = run_m2_fallback(topology)
+        except Exception as error:  # noqa: BLE001 - failure is acceptance evidence
+            result["fallback"] = {"passed": False, "error": repr(error)}
+        result["passed"] = bool(result["passed"] and result["fallback"].get("passed"))
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({key: value for key, value in result.items() if key != "slotOccupancy"},

@@ -26,6 +26,7 @@ import java.time.LocalDateTime;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -142,6 +143,12 @@ class DispatchConfigBoundaryRabbitIT {
         } finally {
             clean();
         }
+    }
+
+    @Test
+    void retryTopologyDeclaresOneSecondQueue() {
+        assertNotNull(amqpAdmin.getQueueInfo(RETRY_PREFIX + "1s"),
+                "M3 GPU_BUSY retry delay is 1s; the retry queue must exist before publish");
     }
 
     @Test

@@ -16,12 +16,18 @@ param(
     [string]$RabbitCtl = '',
     [string]$DispatchQueue = 'security-model.dispatch.worker',
     [string]$RetryQueuePrefix = 'security-model.dispatch.retry.',
+    [string]$DispatchExchange = 'security-model.dispatch',
+    [string]$DispatchRoutingKey = 'task.dispatch',
+    [string]$DeadLetterExchange = 'security-model.dispatch.dlx',
+    [string]$DeadLetterQueue = 'security-model.dispatch.dlq',
+    [string]$DeadLetterRoutingKey = 'task.dispatch.dead',
     [long]$ExecutionTimeoutSeconds = 3600,
     [int]$QuotaMaxRunningTasks = 4,
     [int]$QuotaMaxRunningTasksPerUser = 2,
     [string]$PythonExecutable = 'python',
     [string]$PythonScript = $env:SECURITY_MODEL_EXECUTOR_PYTHON_SCRIPT,
     [string]$ExecutorWorkspace = '',
+    [string]$FingerprintWorkspace = '',
     [string]$GpuSlotId = '',
     [string]$WorkerOwnershipLockName = '',
     [string]$WorkerId = '',
@@ -139,6 +145,11 @@ $env:SPRING_RABBITMQ_USERNAME = $RabbitUser
 $env:SPRING_RABBITMQ_PASSWORD = $RabbitPassword
 $env:SECURITY_MODEL_DISPATCH_RABBIT_QUEUE = $DispatchQueue
 $env:SECURITY_MODEL_DISPATCH_RABBIT_RETRY_PREFIX = $RetryQueuePrefix
+$env:SECURITY_MODEL_DISPATCH_RABBIT_EXCHANGE = $DispatchExchange
+$env:SECURITY_MODEL_DISPATCH_RABBIT_ROUTING_KEY = $DispatchRoutingKey
+$env:SECURITY_MODEL_DISPATCH_RABBIT_DLX = $DeadLetterExchange
+$env:SECURITY_MODEL_DISPATCH_RABBIT_DLQ = $DeadLetterQueue
+$env:SECURITY_MODEL_DISPATCH_RABBIT_DLQ_ROUTING_KEY = $DeadLetterRoutingKey
 $env:SECURITY_MODEL_EXECUTOR_PYTHON_TIMEOUT_SECONDS = "$ExecutionTimeoutSeconds"
 $env:SECURITY_MODEL_EXECUTOR_QUOTA_MAX_TASK_TIMEOUT_SECONDS = "$ExecutionTimeoutSeconds"
 $env:SECURITY_MODEL_EXECUTOR_QUOTA_MAX_RUNNING_TASKS = "$QuotaMaxRunningTasks"
@@ -153,6 +164,13 @@ $env:MANAGEMENT_HEALTH_RABBIT_ENABLED = $(if ($Mode -eq 'rabbit') { 'true' } els
 $commonArgs = @(
     '-jar', $JarPath,
     "--security-model.dispatch.mode=$Mode",
+    "--security-model.dispatch.rabbit.queue=$DispatchQueue",
+    "--security-model.dispatch.rabbit.retry-queue-prefix=$RetryQueuePrefix",
+    "--security-model.dispatch.rabbit.exchange=$DispatchExchange",
+    "--security-model.dispatch.rabbit.routing-key=$DispatchRoutingKey",
+    "--security-model.dispatch.rabbit.dead-letter-exchange=$DeadLetterExchange",
+    "--security-model.dispatch.rabbit.dead-letter-queue=$DeadLetterQueue",
+    "--security-model.dispatch.rabbit.dead-letter-routing-key=$DeadLetterRoutingKey",
     "--security-model.knowledge.root=$KnowledgeRoot",
     '--security-model.knowledge.embedding.enabled=false',
     '--security-model.knowledge.vector.enabled=false',
@@ -168,11 +186,22 @@ $commonArgs = @(
 if (![string]::IsNullOrWhiteSpace($PythonScript)) {
     $commonArgs += "--security-model.executor.python.script=$PythonScript"
     if ([string]::IsNullOrWhiteSpace($ExecutorWorkspace)) {
-        $ExecutorWorkspace = Join-Path ([IO.Path]::GetTempPath()) 'security-model-executor'
+        # Preserve an explicitly configured deployment workspace instead of silently
+        # replacing it with a process-local default on every launch.
+        if (![string]::IsNullOrWhiteSpace($env:SECURITY_MODEL_EXECUTOR_WORKSPACE)) {
+            $ExecutorWorkspace = $env:SECURITY_MODEL_EXECUTOR_WORKSPACE
+        } elseif (![string]::IsNullOrWhiteSpace($env:SECURITY_MODEL_EXECUTOR_PYTHON_WORKSPACE)) {
+            $ExecutorWorkspace = $env:SECURITY_MODEL_EXECUTOR_PYTHON_WORKSPACE
+        } else {
+            $ExecutorWorkspace = Join-Path ([IO.Path]::GetTempPath()) 'security-model-executor'
+        }
     }
     $ExecutorWorkspace = [IO.Path]::GetFullPath($ExecutorWorkspace)
     $commonArgs += "--security-model.executor.workspace=$ExecutorWorkspace"
     $commonArgs += "--security-model.executor.python.workspace=$ExecutorWorkspace"
+    if (![string]::IsNullOrWhiteSpace($FingerprintWorkspace)) {
+        $commonArgs += "--security-model.executor.python.fingerprint-workspace=$FingerprintWorkspace"
+    }
 }
 
 function Assert-PortFree([int]$port, [string]$name) {
@@ -350,6 +379,11 @@ try {
         rabbitNode = $resolvedRabbitNode
         dispatchQueue = $DispatchQueue
         retryQueuePrefix = $RetryQueuePrefix
+        dispatchExchange = $DispatchExchange
+        dispatchRoutingKey = $DispatchRoutingKey
+        deadLetterExchange = $DeadLetterExchange
+        deadLetterQueue = $DeadLetterQueue
+        deadLetterRoutingKey = $DeadLetterRoutingKey
         executionTimeoutSeconds = $ExecutionTimeoutSeconds
         quotaMaxRunningTasks = $QuotaMaxRunningTasks
         quotaMaxRunningTasksPerUser = $QuotaMaxRunningTasksPerUser
