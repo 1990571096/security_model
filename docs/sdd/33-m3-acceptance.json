@@ -100,7 +100,17 @@
     "status": "passed-final-source"
   },
   "ci": {
-    "status": "pending-source-commit"
+    "status": "success",
+    "runId": 47995476469,
+    "headSha": "05a1756",
+    "url": "https://github.com/1990571096/security_model/actions/runs/47995476469",
+    "jobs": {
+      "python": "success",
+      "frontend": "success",
+      "deployment-scripts": "success",
+      "backend": "success",
+      "init-scripts": "success"
+    }
   },
   "artifacts": [
     "scripts/dev/Start-SecurityModelM3.ps1",
