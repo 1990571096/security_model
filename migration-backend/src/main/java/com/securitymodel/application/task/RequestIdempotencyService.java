@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.securitymodel.application.audit.CurrentUserService;
 import com.securitymodel.domain.task.RequestIdempotencyRecord;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -23,6 +25,8 @@ import java.util.function.Supplier;
  */
 @Service
 public class RequestIdempotencyService {
+
+    private static final Logger log = LoggerFactory.getLogger(RequestIdempotencyService.class);
 
     private final IdempotencyRecordStore store;
     private final CurrentUserService currentUserService;
@@ -159,12 +163,32 @@ public class RequestIdempotencyService {
         if (businessTransaction == null) {
             return completeInTransaction(record, resourceId, action);
         }
-        IdempotencyResult result = businessTransaction.execute(status ->
-                completeInTransaction(record, resourceId, action));
+        IdempotencyResult result;
+        try {
+            result = businessTransaction.execute(status ->
+                    completeInTransaction(record, resourceId, action));
+        } catch (RuntimeException exception) {
+            // Transaction creation can fail before the action runs and before the rollback
+            // callback is registered. Remove the claim so the same idempotency key can be
+            // replayed once the pool recovers, but never replace the original failure.
+            if (TransientDatabaseFailure.isServiceUnavailable(exception)) {
+                cleanupClaim(record.getRecordId(), exception);
+            }
+            throw exception;
+        }
         if (result == null) {
             throw new TaskCommandException("IDEMPOTENCY_TRANSACTION_INCOMPLETE: 幂等事务未返回结果");
         }
         return result;
+    }
+
+    private void cleanupClaim(Long recordId, RuntimeException original) {
+        try {
+            store.delete(recordId);
+        } catch (RuntimeException cleanupFailure) {
+            log.warn("幂等占位清理失败，保留原始异常: recordId={}, original={}, cleanup={}",
+                    recordId, original.toString(), cleanupFailure.toString());
+        }
     }
 
     private IdempotencyResult completeInTransaction(RequestIdempotencyRecord record, Long resourceId,
@@ -177,10 +201,13 @@ public class RequestIdempotencyService {
                     LocalDateTime.now());
             return result;
         } catch (RuntimeException exception) {
-            store.delete(record.getRecordId());
+            // This delete runs in its own transaction. If that cleanup also fails (for
+            // example because the pool is saturated), keep the original exception.
+            cleanupClaim(record.getRecordId(), exception);
             throw exception;
         } catch (Exception exception) {
-            store.delete(record.getRecordId());
+            cleanupClaim(record.getRecordId(), new TaskCommandException(
+                    "IDEMPOTENCY_RESPONSE_WRITE_FAILED: 幂等响应无法保存"));
             throw new TaskCommandException("IDEMPOTENCY_RESPONSE_WRITE_FAILED: 幂等响应无法保存");
         }
     }

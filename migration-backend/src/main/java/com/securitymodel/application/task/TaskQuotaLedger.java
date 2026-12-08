@@ -5,17 +5,10 @@ import com.securitymodel.infrastructure.persistence.mapper.TaskQuotaMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
-import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.support.TransactionTemplate;
 
-import java.sql.SQLException;
-import java.sql.SQLTimeoutException;
-import java.sql.SQLTransactionRollbackException;
 import java.time.LocalDateTime;
 
 /**
@@ -34,22 +27,21 @@ public class TaskQuotaLedger {
     private static final int MAX_ATTEMPTS = 3;
 
     private final TaskQuotaMapper mapper;
-    private final TransactionTemplate quotaTransaction;
 
-    public TaskQuotaLedger(TaskQuotaMapper mapper, PlatformTransactionManager transactionManager) {
+    public TaskQuotaLedger(TaskQuotaMapper mapper) {
         this.mapper = mapper;
-        this.quotaTransaction = new TransactionTemplate(transactionManager);
-        this.quotaTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_NESTED);
     }
 
     /**
      * Called inside the start/retry transaction, after the task has been claimed and its
-     * intent/outbox rows have been written. Keeping the global row lock in this short nested
+     * intent/outbox rows have been written. Keeping the global row lock in this short
      * scope prevents the whole launch transaction from serializing every concurrent start.
      *
-     * <p>A savepoint is used for each attempt so a lock-wait timeout cannot leave a
-     * half-applied capacity increment behind. Deadlocks are not retried because MySQL rolls
-     * back the whole transaction, not just the statement.</p>
+     * <p>The ledger locks every capacity row before incrementing any counter, so a lock
+     * wait timeout cannot leave a partially applied increment behind. That means a lock
+     * wait can be retried in the same transaction without a savepoint. A deadlock is
+     * different: MySQL has already rolled back the whole transaction, so it is propagated
+     * unchanged and the web layer classifies it after the transaction boundary.</p>
      */
     @Transactional(propagation = Propagation.MANDATORY, rollbackFor = Exception.class)
     public void reserve(Long taskId, String runId, Integer attempt, Long ownerUserId,
@@ -57,16 +49,18 @@ public class TaskQuotaLedger {
         DataAccessException last = null;
         for (int round = 1; round <= MAX_ATTEMPTS; round++) {
             try {
-                quotaTransaction.executeWithoutResult(status ->
-                        reserveOnce(taskId, runId, attempt, ownerUserId, maxRunning, maxPerUser));
+                reserveOnce(taskId, runId, attempt, ownerUserId, maxRunning, maxPerUser);
                 return;
             } catch (TaskCommandException exception) {
                 throw exception;
             } catch (DataAccessException exception) {
-                if (isDeadlock(exception)) {
-                    throw quotaBusy(exception);
+                // A deadlock has already rolled back the whole MySQL transaction. Retrying
+                // here would run inside an aborted transaction; let the original 1213 reach
+                // the web layer, which classifies it after the transaction has ended.
+                if (TransientDatabaseFailure.isDeadlock(exception)) {
+                    throw exception;
                 }
-                if (!isLockWait(exception)) {
+                if (!TransientDatabaseFailure.isLockWait(exception)) {
                     throw exception;
                 }
                 last = exception;
@@ -82,10 +76,6 @@ public class TaskQuotaLedger {
     private void reserveOnce(Long taskId, String runId, Integer attempt, Long ownerUserId,
                              int maxRunning, int maxPerUser) {
         lockGlobal();
-        if (maxRunning > 0 && mapper.tryReserve(GLOBAL, maxRunning) != 1) {
-            throw new TaskCommandException("TASK_QUOTA_EXCEEDED",
-                    "当前运行任务数已达到系统上限 " + maxRunning);
-        }
         String userScope = userScope(ownerUserId);
         if (userScope != null) {
             mapper.ensureCapacity(userScope);
@@ -93,14 +83,22 @@ public class TaskQuotaLedger {
             if (userCount == null) {
                 throw new TaskCommandException("TASK_QUOTA_LEDGER_UNAVAILABLE", "用户配额行不可用");
             }
-            if (maxPerUser > 0 && mapper.tryReserve(userScope, maxPerUser) != 1) {
-                throw new TaskCommandException("TASK_USER_QUOTA_EXCEEDED",
-                        "当前用户运行任务数已达到上限 " + maxPerUser);
-            }
         }
+        // Insert before any counter increment. The unique run key can wait, but a timeout
+        // here leaves no capacity change; the outer transaction rolls the row back anyway.
         if (mapper.insertReservation(taskId, runId, attempt, ownerUserId, LocalDateTime.now()) != 1) {
             throw new TaskCommandException("TASK_QUOTA_RESERVATION_CONFLICT",
                     "该运行轮次已存在配额预留");
+        }
+        // Both capacity rows are already locked, so these updates cannot wait. If either
+        // limit is reached, the command exception rolls the whole transaction back.
+        if (maxRunning > 0 && mapper.tryReserve(GLOBAL, maxRunning) != 1) {
+            throw new TaskCommandException("TASK_QUOTA_EXCEEDED",
+                    "当前运行任务数已达到系统上限 " + maxRunning);
+        }
+        if (userScope != null && maxPerUser > 0 && mapper.tryReserve(userScope, maxPerUser) != 1) {
+            throw new TaskCommandException("TASK_USER_QUOTA_EXCEEDED",
+                    "当前用户运行任务数已达到上限 " + maxPerUser);
         }
     }
 
@@ -120,45 +118,6 @@ public class TaskQuotaLedger {
             Thread.currentThread().interrupt();
             throw quotaBusy(exception);
         }
-    }
-
-    private boolean isLockWait(Throwable throwable) {
-        Throwable current = throwable;
-        while (current != null) {
-            if (current instanceof PessimisticLockingFailureException
-                    || current instanceof SQLTimeoutException) {
-                return true;
-            }
-            if (current instanceof SQLException sqlException) {
-                int code = sqlException.getErrorCode();
-                String state = sqlException.getSQLState();
-                // 1205: lock wait timeout, 1317/70100: statement cancelled by query timeout,
-                // 3024: max execution time exceeded, 41000: MySQL lock wait timeout SQLSTATE.
-                if (code == 1205 || code == 1317 || code == 3024
-                        || "41000".equals(state) || "70100".equals(state)) {
-                    return true;
-                }
-            }
-            current = current.getCause();
-        }
-        return false;
-    }
-
-    private boolean isDeadlock(Throwable throwable) {
-        Throwable current = throwable;
-        while (current != null) {
-            if (current instanceof SQLTransactionRollbackException) {
-                return true;
-            }
-            if (current instanceof SQLException sqlException) {
-                if (sqlException.getErrorCode() == 1213
-                        || "40001".equals(sqlException.getSQLState())) {
-                    return true;
-                }
-            }
-            current = current.getCause();
-        }
-        return false;
     }
 
     /**
