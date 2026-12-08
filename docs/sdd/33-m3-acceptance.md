@@ -1,130 +1,171 @@
 # M3-01 双 Worker、双虚拟槽与同槽竞争验收
 
-- 状态：**M3-01 已完成实栈验收，停在送审点；M3-02 未启动**
+- 状态：**修复后实栈复验通过，停在 M3-01 复审点；未签收，M3-02 未启动**
 - 验收日期：2026-12-08（Asia/Shanghai）
-- M2 签收基线：`94d8851`；本次开发起点：`84785a5`
+- M2 签收基线：`94d8851`；M3 开发起点：`84785a5`；上一轮复审头：`002e441`
+- 本轮源码提交：`1f61a03`
 - 分支：`feature/m3-dual-worker`
-- 范围：只验证双 Worker、双虚拟槽、同槽竞争与单 Worker 回退；不验证跨 Worker 重投、失联旧实例写回、取消传播和真实 GPU
+- 范围：只验证双 Worker、双虚拟槽、同槽竞争与单 Worker 回退；不验证跨 Worker 重投、失联旧实例写回、取消传播、槽位恢复和真实 GPU
 
-## 1. 拓扑与配置
+## 1. 本轮修复
 
-两个 Worker 是两个独立 JVM 进程，不是容器。M3-01 用独立端口、独立 Spring 上下文、独立 state root、独立 `worker.id` 和独立归属锁模拟实例隔离；两者共享同一个 MySQL schema 和同一个 Rabbit 队列。没有使用真实 GPU，`gpuSlotId` 是数据库租约中的虚拟槽。
+复审指出的两个 P1 和一个 P2 均已落到源码：
+
+| 问题 | 修复 | 证据 |
+| --- | --- | --- |
+| 1 秒重试队列未声明 | `RabbitDispatchConfiguration` 新增 `<retry-prefix>1s`，TTL 1000ms，死信回到派发 exchange | `DispatchConfigBoundaryRabbitIT.retryTopologyDeclaresOneSecondQueue`；同槽实跑向 `.1s` 发布 26 次 |
+| M3 未隔离 M2 流量 | M3 每次运行生成唯一 exchange、routing key、retry prefix、DLX、DLQ；M2 保留默认拓扑 | 绑定检查显示 M3 exchange 只绑定 M3 Worker 队列，默认 exchange 只绑定 `security-model.dispatch.worker` |
+| 执行工作区共享、启动覆盖配置 | 每个 Worker 使用 `<stateRoot>/executor`；`Start-SecurityModelStack.ps1` 在未显式传参时保留已有 workspace 环境变量；API 与 Worker 共用逻辑 fingerprint workspace | 两个 Worker 命令行包含不同 executor 路径和相同的 `fingerprint-workspace=worker-local/<schema>` |
+
+`ExecutionFingerprintService` 仍以真实 workspace 执行 Python，只把 `fingerprint-workspace` 用于运行时快照。这样两个 Worker 可以使用不同本地目录，又不会因目录不同触发 `DISPATCH_SNAPSHOT_CHANGED`。
+
+## 2. 拓扑与配置
+
+两个 Worker 是两个独立 JVM 进程。M3-01 使用独立端口、独立 Spring 上下文、独立 state root、独立 `worker.id`、独立归属锁和独立执行目录；两者共享同一个 MySQL schema 和同一个 Rabbit M3 队列。没有使用真实 GPU，`gpuSlotId` 是数据库租约中的虚拟槽。
 
 | 项目 | 双槽拓扑 | 同槽拓扑 |
 | --- | --- | --- |
-| Worker 1 | `worker-m3-w1`，端口 31083，slot `m3-slot-a`，锁 `security_model_r4_worker_w1` | `worker-m3-w1`，slot `m3-slot-shared` |
-| Worker 2 | `worker-m3-w2`，端口 31084，slot `m3-slot-b`，锁 `security_model_r4_worker_w2` | `worker-m3-w2`，slot `m3-slot-shared` |
+| Worker 1 | `worker-m3-w1`，端口 31083，槽 `m3-slot-a`，锁 `security_model_r4_worker_w1` | `worker-m3-w1`，槽 `m3-slot-shared` |
+| Worker 2 | `worker-m3-w2`，端口 31084，槽 `m3-slot-b`，锁 `security_model_r4_worker_w2` | `worker-m3-w2`，槽 `m3-slot-shared` |
 | API | 31081/31082，LB 31080 | 同左 |
 | 队列 | 每次运行独立 `security-model.m3.dispatch.worker.<stamp>` | 同左 |
-| 配额 | 全局 10、每用户 10，仅为容纳 6 条验收任务 | 同左 |
+| Exchange | 每次运行独立 `security-model.m3.dispatch.exchange.<stamp>` | 同左 |
+| Routing key | 每次运行独立 `task.m3.<stamp>.dispatch` | 同左 |
+| 重试 | `1s/5s/30s/120s`，M3 的 `GPU_BUSY` 使用 1 秒 | 同左 |
+| 配额 | 全局 10、每用户 10 | 同左 |
 | 执行器 | `scripts/dev/m3_01_stub.py`，每条固定 3 秒 | 同左 |
-| 重试 | `max-retries=20`，`gpu-busy-retry-delay-seconds=1` | 同左 |
 
-`gpu-busy-retry-delay-seconds` 默认仍是 `0`，即保留 M2 的 5/30/120 秒重试梯；只有 M3 同槽验收显式设为 1 秒。
+最终复验使用干净 schema `security_model_r4_m3_20261208e` 和干净 vhost `security_model_r4_m3clean3_20261208`。
 
-## 2. 可复现命令
-
-前置环境变量（密码和 JWT 从本机既有测试密钥文件读取，不写入仓库）：
+## 3. 可复现命令
 
 ```powershell
 $env:MYSQL_IT_PASSWORD = (Get-Content .\tmp\r4-m1-secrets.json -Raw | ConvertFrom-Json).mysqlRootPassword
 $env:SECURITY_MODEL_JWT_SECRET = (Get-Content .\tmp\r4-jwt-secret.txt -Raw).Trim()
-```
 
-先构建 jar 并初始化隔离库：
-
-```powershell
 mvn -f migration-backend/pom.xml -DskipTests package
-.\scripts\r4\R4.PrepareDatabase.ps1 -SchemaName security_model_r4_m3_20261208b `
+.\scripts\r4\R4.PrepareDatabase.ps1 -SchemaName security_model_r4_m3_20261208e `
   -RootPassword $env:MYSQL_IT_PASSWORD -DbUser root `
   -VabDatasetRoot 'F:\Study\AI\learn_Pytorch\data_set'
 ```
 
-启动双槽并运行探针：
+创建干净 vhost 后启动双槽：
 
 ```powershell
+rabbitmqctl -n r4test@localhost add_vhost security_model_r4_m3clean3_20261208
+rabbitmqctl -n r4test@localhost set_permissions -p security_model_r4_m3clean3_20261208 guest '.*' '.*' '.*'
+
 .\scripts\dev\Start-SecurityModelM3.ps1 -Topology DualSlot `
-  -SchemaName security_model_r4_m3_20261208b `
+  -SchemaName security_model_r4_m3_20261208e `
   -PythonExecutable 'D:\Anaconda\python.exe' `
-  -StateRoot .\tmp\deploy-stack\security_model_r4_m3_20261208b\m3-dual-slot `
+  -RabbitVhost security_model_r4_m3clean3_20261208 `
   -RabbitNode r4test@localhost `
   -RabbitCtl .\tmp\rabbitmq-4.1.8\rabbitmq_server-4.1.8\sbin\rabbitmqctl.bat
 
-$env:M3_STATE_ROOT = (Resolve-Path .\tmp\deploy-stack\security_model_r4_m3_20261208b\m3-dual-slot)
+$env:M3_STATE_ROOT = (Resolve-Path .\tmp\deploy-stack\security_model_r4_m3_20261208e\m3-dual-slot)
 $env:M3_API_PORTS = '31081,31082'
-$env:M3_DB = 'security_model_r4_m3_20261208b'
+$env:M3_DB = 'security_model_r4_m3_20261208e'
 $env:M3_DB_USER = 'root'
 $env:M3_DB_PASSWORD = $env:MYSQL_IT_PASSWORD
 $env:M3_TOPOLOGY = 'DualSlot'
-$env:M3_OUT = '.\tmp\m3-01-dual-slot.json'
+$env:M3_OUT = '.\tmp\m3-01-dual-slot-final.json'
+$env:M3_VHOST = 'security_model_r4_m3clean3_20261208'
+$env:M3_RABBIT_NODE = 'r4test@localhost'
+$env:M3_RABBIT_CTL = '.\tmp\rabbitmq-4.1.8\rabbitmq_server-4.1.8\sbin\rabbitmqctl.bat'
+$env:M3_JWT_SECRET = $env:SECURITY_MODEL_JWT_SECRET
+$env:M3_RUN_FALLBACK = 'true'
 & 'D:\Anaconda\python.exe' .\scripts\dev\m3_01_acceptance.py
 ```
 
-同槽拓扑将 `-Topology` 改为 `SameSlot`、state root 和输出文件改为 `m3-same-slot`，其余相同。探针在结束时自动调用 `Stop-SecurityModelMultiInstance.ps1 -Force`，并在证据 JSON 中记录停止时间和退出码。
+同槽将 `-Topology` 改为 `SameSlot`、state root 改为 `m3-same-slot`、输出改为 `m3-01-same-slot-final.json`，并把 `M3_RUN_FALLBACK` 设为 `false`。探针结束时自动停止栈，并记录停止时间和退出码。
 
-## 3. 双槽证据
+## 4. 双槽证据
 
-双槽 6 条任务全部 `success`，每条只启动一次；两个 Worker 各执行 3 条；槽位峰值总占用 **2**，单槽峰值 **1**；两条首任务的实际执行区间重叠 **2.803 秒**。
+双槽 6 条任务全部 `success`，每条恰好一次 start/end，且 `workerId/runId/attempt/PID/gpuSlotId` 一致；两个 Worker 各执行 3 条；槽位峰值总占用 **2**，单槽峰值 **1**；首两条任务实际执行区间重叠。
 
-| 任务 | Worker | 槽 | 启动次数 | 开始（UTC） | 结束（UTC） |
+| 任务 | Worker | 槽 | 启动/结束 | 开始（CST） | 结束（CST） |
 | --- | --- | --- | ---: | --- | --- |
-| 2130168639494082562 | w1 | m3-slot-a | 1 | 05:12:37.327 | 05:12:40.335 |
-| 2130168640618168321 | w2 | m3-slot-b | 1 | 05:12:37.531 | 05:12:40.539 |
-| 2130168640840454145 | w1 | m3-slot-a | 1 | 05:12:40.682 | 05:12:43.688 |
-| 2130168641171804162 | w2 | m3-slot-b | 1 | 05:12:40.902 | 05:12:43.909 |
-| 2130168641025015809 | w1 | m3-slot-a | 1 | 05:12:44.018 | 05:12:47.023 |
-| 2130168641356365825 | w2 | m3-slot-b | 1 | 05:12:44.240 | 05:12:47.245 |
+| 2130194388972261377 | w1 | m3-slot-a | 1/1 | 14:54:58.192 | 14:55:01.202 |
+| 2130194390192803842 | w2 | m3-slot-b | 1/1 | 14:54:58.394 | 14:55:01.405 |
+| 2130194390368964610 | w2 | m3-slot-b | 1/1 | 14:55:02.026 | 14:55:05.042 |
+| 2130194390561902594 | w1 | m3-slot-a | 1/1 | 14:55:01.861 | 14:55:04.872 |
+| 2130194390691926017 | w1 | m3-slot-a | 1/1 | 14:55:05.497 | 14:55:08.506 |
+| 2130194390821949441 | w2 | m3-slot-b | 1/1 | 14:55:05.665 | 14:55:08.678 |
 
-进程时间：W1 JVM `05:11:54.442Z` 启动，W2 JVM `05:12:12.772Z` 启动，整栈 `05:12:55.683Z` 停止。`slotOccupancy` 以 0.2 秒间隔轮询数据库，共 58 个样本，峰值 2；`maxOverlapAllFromStub` 为 2。
+- `slotOccupancy` 以 0.2 秒间隔轮询，共 **68** 个样本，峰值 **2**，两个槽各自峰值 **1**。
+- 从首批提交到全部终态 **14.498 秒**，低于 60 秒门限。
+- 队列 `security-model.m3.dispatch.worker.20261208145340`，Worker PID 为 2956/30136。
+- 证据：`tmp/m3-01-dual-slot-final.json`、`tmp/deploy-stack/security_model_r4_m3_20261208e/m3-dual-slot/worker-*-events.jsonl`。
 
-证据：`tmp/m3-01-dual-slot.json`、`tmp/deploy-stack/security_model_r4_m3_20261208b/m3-dual-slot/worker-1-events.jsonl`、`worker-2-events.jsonl`。
+## 5. 同槽证据
 
-## 4. 同槽证据
+同槽 6 条任务全部 `success`，每条恰好一次 start/end；两个 Worker 都实际获得过槽位（w1 3 条、w2 3 条）；槽位峰值总占用 **1**，任意两条执行区间不重叠。
 
-同槽 6 条任务全部 `success`，每条只启动一次；两个 Worker 都实际获得过槽位（w1 2 条、w2 4 条）；槽位峰值总占用 **1**，单槽峰值 **1**，任意两条任务执行区间不重叠。任务因 `GPU_BUSY` 以 1 秒延迟重试，未触发失败收敛。
+| 任务 | Worker | 启动/结束 | 开始（CST） | 结束（CST） |
+| --- | --- | ---: | --- | --- |
+| 2130195167032451073 | w1 | 1/1 | 14:58:03.486 | 14:58:06.501 |
+| 2130195168420708353 | w2 | 1/1 | 14:58:07.174 | 14:58:10.189 |
+| 2130195169217683458 | w2 | 1/1 | 14:58:10.988 | 14:58:14.002 |
+| 2130195168693395457 | w1 | 1/1 | 14:58:14.520 | 14:58:17.531 |
+| 2130195169020493826 | w2 | 1/1 | 14:58:18.213 | 14:58:21.224 |
+| 2130195169351843842 | w1 | 1/1 | 14:58:22.098 | 14:58:25.108 |
 
-| 任务 | Worker | 槽 | 启动次数 | 开始（UTC） | 结束（UTC） |
-| --- | --- | --- | ---: | --- | --- |
-| 2130169050296827905 | w1 | m3-slot-shared | 1 | 05:14:15.667 | 05:14:18.674 |
-| 2130169051345342465 | w2 | m3-slot-shared | 1 | 05:14:19.237 | 05:14:22.245 |
-| 2130169051601256449 | w2 | m3-slot-shared | 1 | 05:14:22.656 | 05:14:25.662 |
-| 2130169052318420993 | w2 | m3-slot-shared | 1 | 05:14:25.981 | 05:14:28.986 |
-| 2130169052062629889 | w2 | m3-slot-shared | 1 | 05:14:29.308 | 05:14:32.313 |
-| 2130169051869630466 | w1 | m3-slot-shared | 1 | 05:14:37.408 | 05:14:40.414 |
+- 共 **117** 个槽位样本，峰值 **1**。
+- 日志中 `GPU_BUSY` **26** 次，向 `security-model.m3.dispatch.retry.20261208145642.1s` 的发布确认 **26** 次；`NO_ROUTE`/`RABBIT_UNROUTABLE` **0** 次，`DISPATCH_RETRY_EXHAUSTED` **0** 次。
+- Broker 上同时存在该运行的 `1s/5s/30s/120s` 四个重试队列，主队列和 DLQ。
+- 从首批提交到全部终态 **25.063 秒**，低于 60 秒门限。
+- 证据：`tmp/m3-01-same-slot-final.json`、`tmp/deploy-stack/security_model_r4_m3_20261208e/m3-same-slot/worker-*-events.jsonl`。
 
-进程时间：W1 JVM `05:13:32.615Z` 启动，W2 JVM `05:13:51.342Z` 启动，整栈 `05:14:49.845Z` 停止。`slotOccupancy` 共 133 个样本，峰值 1；`maxOverlapAllFromStub` 为 1。
+## 6. M2 单 Worker 回退与流量隔离
 
-证据：`tmp/m3-01-same-slot.json`、`tmp/deploy-stack/security_model_r4_m3_20261208b/m3-same-slot/worker-1-events.jsonl`、`worker-2-events.jsonl`。
+回退任务 `2130194723946115074` 经 M2 入口创建并启动，状态 `success`，恰好一次 start/end，身份一致。M3 主队列、DLQ 和四个重试队列在回退前后的消息增量均为 **0**，`onlyM2Queue=true`。
 
-## 5. 判定口径
+绑定检查结果：
 
-- 不以任务 `success` 单独判定。每条任务必须同时具备：数据库 `success`、恰好一次 stub start/end、唯一 Worker/slot 记录。
-- 双槽通过条件：`peakTotal=2`、两个不同槽均出现、`maxOverlapAll>=2`、每条任务 `launchCount=1`、失败/阻塞租约均为 0。
-- 同槽通过条件：`peakTotal<=1`、`maxOverlapAll<=1`、两个 Worker 均执行过任务、每条任务 `launchCount=1`、失败/阻塞租约均为 0。
-- 结束后数据库检查：18 条 M3-01 任务全部 `success`，0 条非 success；活跃租约 0、阻塞租约 0、未释放配额预留 0。
+- `security-model.m3.dispatch.exchange.20261208145642` 只绑定 `security-model.m3.dispatch.worker.20261208145642`。
+- `security-model.dispatch` 只绑定 `security-model.dispatch.worker`。
+- 因此回退的新任务只会进入 M2 队列，不会同时进入 M3 队列。
 
-## 6. M2 单 Worker 回退
+证据：`tmp/m3-01-dual-slot-final.json` 的 `fallback` 字段、`tmp/deploy-stack/security_model_r4_m3_20261208e/m2-fallback-*/start.log` 和 Worker 事件文件。
 
-M3 入口是新增脚本，M2 的 `Start-SecurityModelMultiInstance.ps1` 默认仍是「LB + 双 API + 单 Worker」，配额 4/2，默认队列 `security-model.dispatch.worker`，归属锁 `security_model_r4_worker_owner`。回退步骤：
+## 7. 判定口径与测试门禁
 
-1. 停止 M3 拓扑：`.\scripts\dev\Stop-SecurityModelMultiInstance.ps1 -StateRoot <M3 state root> -Force`。
-2. 用 M2 入口启动同一 schema：`.\scripts\dev\Start-SecurityModelMultiInstance.ps1 -SchemaName security_model_r4_m3_20261208b -StateRoot <M2 state root> -RabbitNode r4test@localhost -RabbitCtl <rabbitmqctl>`。
-3. 检查 `topology.json` 只有 `worker` 一个 Worker，日志出现 `security_model_r4_worker_owner` 归属租约和消费容器启动。
-4. M3 使用独立队列，回退后的 M2 Worker 不会消费 M3 队列中的残留消息；无需回滚数据库结构。
+- 不以任务 `success` 单独判定。每条任务必须同时满足：数据库 `success`、恰好一对匹配的 start/end、唯一 Worker/slot。
+- 双槽：`peakTotal=2`、两个槽均出现、`maxOverlapAll>=2`、单槽峰值均为 1。
+- 同槽：`peakTotal<=1`、`maxOverlapAll<=1`、两个 Worker 均执行过、单槽峰值为 1。
+- 同槽重试：必须有真实 `GPU_BUSY` 发布到 `.1s`，且不可路由和重试耗尽均为 0。
+- 回退：新任务成功、恰好一对 start/end、M3 队列增量为 0。
 
-本次已用上述入口启动并停止一次 M2 单 Worker 拓扑，运行日志为 `tmp/m3-m2-fallback-start.log` 和 `tmp/m3-m2-fallback-stop.log`。
+本轮干净 schema 新增 13 条任务（12 条 M3 + 1 条回退），全部 `success`，新增非 success 为 0；schema 中另有 2 条初始化种子历史 `failed`，不计入本轮。活跃租约 0、阻塞租约 0、未释放配额预留 0。
 
-## 7. 限制与未覆盖项
+本地门禁：
+
+```text
+mvn -B -f migration-backend/pom.xml verify -Pmysql-it
+Tests run: 411, Failures: 0, Errors: 0, Skipped: 0   (unit)
+Tests run: 148, Failures: 0, Errors: 0, Skipped: 0   (integration)
+BUILD SUCCESS
+```
+
+日志：`tmp/m3-fix-verify.log`。新增的 `retryTopologyDeclaresOneSecondQueue` 已实际执行并通过。
+
+## 8. CI 结果
+
+源码提交 `1f61a03` 触发的 Migration Quality（run `48006813694`）已完成，五个 Job 全部成功：
+
+| Job | 结果 |
+| --- | --- |
+| backend | success |
+| python | success |
+| frontend | success |
+| init-scripts | success |
+| deployment-scripts | success |
+
+运行页：`https://github.com/1990571096/security_model/actions/runs/48006813694`。
+
+## 9. 限制与未覆盖项
 
 - 两个 Worker 在同一台 Windows 主机上以独立 JVM 运行，没有容器网络命名空间隔离；这是 M3-01 的测试边界。
 - 只使用虚拟槽和 3 秒 Python 桩，没有启动真实 GPU、训练或数据集解析。
-- 未验证跨 Worker 重投、旧实例失联后的 fencing 写回、取消传播和槽位恢复；这些属于 M3-02。
-- 未验证跨物理机高可用；M3 整体仍不等同于生产多机验收。
-
-## 8. 测试与 CI
-
-- 聚焦单测：`DispatchMessageHandlerTest` 通过，`GPU_BUSY` 断言 `publishRetryAfter(..., 1, 1)` 且不再走通用 `publishRetry`。
-- 全量测试：`mvn -B -f migration-backend/pom.xml verify -Pmysql-it`，启用真实 MySQL、RabbitMQ、Redis。最终源码（含 `gpu-busy-retry-delay-seconds` 默认值 0 和测试等待条件）结果为 **411 单测 + 147 集成测试，0 失败、0 错误、0 跳过，BUILD SUCCESS**，日志见 `tmp/m3-full-verify4.log`。
-- 此前 `m3-full-verify2.log`、`m3-full-verify3.log` 也均为全绿；`verify4` 是提交前最终源码的结果。
-- CI 在源码和文档提交后执行，先固定源码再回填结果。
-- 最终送审头 `4c97247` 的 CI run `47996920316`，`python`、`frontend`、`deployment-scripts`、`backend`、`init-scripts` 五个 Job 全部成功；更早的 `05a1756` run `47995476469` 也为五个 Job 成功。此后仅回填 CI 记录，源码未再改动。链接：`https://github.com/1990571096/security_model/actions/runs/47996920316`。
+- M2 回退只验证单 Worker 接收和队列隔离，不代表跨物理机高可用。
+- M3-02 至 M3-07 未启动；本轮不是 M3 阶段签收。

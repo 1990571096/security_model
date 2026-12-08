@@ -1,17 +1,20 @@
 {
   "stage": "M3-01",
-  "status": "ready-for-review",
+  "status": "recheck-passed-pending-review",
   "m2AcceptanceBaseline": "94d8851",
   "developmentStart": "84785a5",
-  "sourceCommit": "f4ba163",
+  "previousReviewHead": "002e441",
+  "sourceCommit": "1f61a0361c2b460307c08c475af14ea5d0e943e8",
   "branch": "feature/m3-dual-worker",
-  "generatedAt": "2026-12-08T13:46:36+08:00",
+  "generatedAt": "2026-12-08T15:02:00+08:00",
   "scope": {
     "included": [
       "two independent Worker JVMs",
       "two virtual GPU slots",
       "two Workers competing for one shared virtual GPU slot",
-      "single-Worker M2 fallback"
+      "single-Worker M2 fallback with a new task and queue isolation",
+      "unique Rabbit exchange, routing key, retry prefix and DLX per M3 run",
+      "one-second retry queue for GPU_BUSY"
     ],
     "excluded": [
       "cross-Worker redelivery",
@@ -22,6 +25,23 @@
       "cross-host high availability"
     ]
   },
+  "fixes": [
+    {
+      "issue": "P1: 1s retry queue was not declared",
+      "fix": "RabbitDispatchConfiguration declares <retry-prefix>1s with TTL 1000ms and DLX back to the dispatch exchange",
+      "evidence": "DispatchConfigBoundaryRabbitIT.retryTopologyDeclaresOneSecondQueue; same-slot run published 26 GPU_BUSY retries to the .1s queue"
+    },
+    {
+      "issue": "P1: M3 traffic was not isolated from M2",
+      "fix": "Start-SecurityModelM3.ps1 generates a unique exchange, routing key, DLX, DLQ and retry prefix per run; M2 keeps its default topology",
+      "evidence": "binding inspection shows security-model.m3.dispatch.exchange.<stamp> only bound to the M3 worker queue; security-model.dispatch only bound to security-model.dispatch.worker"
+    },
+    {
+      "issue": "P2: Workers shared one executor workspace and the launcher overwrote existing workspace config",
+      "fix": "each M3 Worker gets <stateRoot>/executor; Start-SecurityModelStack.ps1 preserves SECURITY_MODEL_EXECUTOR_WORKSPACE / SECURITY_MODEL_EXECUTOR_PYTHON_WORKSPACE when no explicit parameter is passed; API and Workers share a logical fingerprint workspace so runtime snapshots still match",
+      "evidence": "worker-1/worker-2 command lines contain distinct executor paths and the same fingerprint-workspace=worker-local/<schema>"
+    }
+  ],
   "topology": {
     "dualSlot": {
       "workers": [
@@ -37,7 +57,12 @@
     },
     "apiPorts": [31081, 31082],
     "lbPort": 31080,
+    "schema": "security_model_r4_m3_20261208e",
+    "vhost": "security_model_r4_m3clean3_20261208",
     "queue": "unique per run: security-model.m3.dispatch.worker.<stamp>",
+    "exchange": "unique per run: security-model.m3.dispatch.exchange.<stamp>",
+    "routingKey": "unique per run: task.m3.<stamp>.dispatch",
+    "retryQueues": ["1s", "5s", "30s", "120s"],
     "quota": {"maxRunningTasks": 10, "maxRunningTasksPerUser": 10},
     "stub": {"script": "scripts/dev/m3_01_stub.py", "seconds": 3},
     "gpuBusyRetryDelaySeconds": 1
@@ -54,8 +79,11 @@
       "peakSlotOccupancy": 2,
       "peakPerSlot": {"m3-slot-a": 1, "m3-slot-b": 1},
       "maxOverlapAllFromStub": 2,
-      "firstPairOverlapSeconds": 2.803,
-      "evidence": "tmp/m3-01-dual-slot.json"
+      "firstSubmitToTerminalSeconds": 14.498,
+      "slotSamples": 68,
+      "workerPids": {"worker-m3-w1": 2956, "worker-m3-w2": 30136},
+      "queue": "security-model.m3.dispatch.worker.20261208145340",
+      "evidence": "tmp/m3-01-dual-slot-final.json"
     },
     {
       "id": "M3-01-B",
@@ -68,55 +96,87 @@
       "peakSlotOccupancy": 1,
       "peakPerSlot": {"m3-slot-shared": 1},
       "maxOverlapAllFromStub": 1,
-      "evidence": "tmp/m3-01-same-slot.json"
+      "firstSubmitToTerminalSeconds": 25.063,
+      "slotSamples": 117,
+      "workerPids": {"worker-m3-w1": 28160, "worker-m3-w2": 1608},
+      "gpuBusyRetryPublishes": 26,
+      "oneSecondRetryPublishes": 26,
+      "noRouteCount": 0,
+      "retryExhaustedCount": 0,
+      "queue": "security-model.m3.dispatch.worker.20261208145642",
+      "evidence": "tmp/m3-01-same-slot-final.json"
     },
     {
       "id": "M3-01-C",
-      "name": "M2 single-Worker launcher remains the fallback",
+      "name": "M2 single-Worker fallback accepts a new task without consuming M3 queues",
       "passed": true,
       "workers": 1,
       "topology": "lb + 2 api + 2 relay candidates + 1 worker",
       "ownershipLock": "security_model_r4_worker_owner",
-      "evidence": ["tmp/m3-m2-fallback-start.log", "tmp/m3-m2-fallback-stop.log"]
+      "newTask": {
+        "taskId": "2130194723946115074",
+        "status": "success",
+        "startCount": 1,
+        "endCount": 1,
+        "identityMatched": true
+      },
+      "onlyM2Queue": true,
+      "m3QueueDelta": {
+        "security-model.m3.dispatch.worker.20261208145340": 0,
+        "security-model.m3.dlq.20261208145340": 0,
+        "security-model.m3.dispatch.retry.20261208145340.1s": 0,
+        "security-model.m3.dispatch.retry.20261208145340.5s": 0,
+        "security-model.m3.dispatch.retry.20261208145340.30s": 0,
+        "security-model.m3.dispatch.retry.20261208145340.120s": 0
+      },
+      "bindingIsolation": {
+        "m3ExchangeDestinations": ["security-model.m3.dispatch.worker.20261208145642"],
+        "m2ExchangeDestinations": ["security-model.dispatch.worker"]
+      },
+      "evidence": "tmp/m3-01-dual-slot-final.json#fallback"
     }
   ],
   "postRunDatabase": {
-    "schema": "security_model_r4_m3_20261208b",
-    "m3TasksSuccess": 18,
-    "m3TasksNonSuccess": 0,
+    "schema": "security_model_r4_m3_20261208e",
+    "newTasks": 13,
+    "newTasksSuccess": 13,
+    "newTasksNonSuccess": 0,
+    "seedFailedTasks": 2,
     "activeGpuLeases": 0,
     "blockedGpuLeases": 0,
     "unreleasedQuotaReservations": 0
   },
   "testGate": {
-    "focused": "DispatchMessageHandlerTest",
+    "focused": "DispatchConfigBoundaryRabbitIT.retryTopologyDeclaresOneSecondQueue",
     "fullCommand": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it",
-    "fullLog": "tmp/m3-full-verify4.log",
+    "fullLog": "tmp/m3-fix-verify.log",
     "unitTests": 411,
-    "integrationTests": 147,
+    "integrationTests": 148,
     "failures": 0,
     "errors": 0,
     "skipped": 0,
-    "status": "passed-final-source"
+    "status": "passed",
+    "finishedAt": "2026-12-08T14:53:02+08:00"
   },
   "ci": {
     "status": "success",
-    "runId": 47996920316,
-    "headSha": "4c97247",
-    "url": "https://github.com/1990571096/security_model/actions/runs/47996920316",
-    "previousSuccessfulRunId": 47995476469,
+    "runId": 48006813694,
+    "headSha": "1f61a0361c2b460307c08c475af14ea5d0e943e8",
+    "url": "https://github.com/1990571096/security_model/actions/runs/48006813694",
     "jobs": {
       "python": "success",
-      "frontend": "success",
       "deployment-scripts": "success",
+      "frontend": "success",
       "backend": "success",
       "init-scripts": "success"
     }
   },
   "artifacts": [
     "scripts/dev/Start-SecurityModelM3.ps1",
-    "scripts/dev/m3_01_stub.py",
+    "scripts/dev/Start-SecurityModelStack.ps1",
     "scripts/dev/m3_01_acceptance.py",
+    "migration-backend/src/main/java/com/securitymodel/application/task/RabbitDispatchConfiguration.java",
+    "migration-backend/src/main/java/com/securitymodel/application/task/ExecutionFingerprintService.java",
     "docs/sdd/33-m3-acceptance.md",
     "docs/sdd/33-m3-acceptance.json"
   ]
