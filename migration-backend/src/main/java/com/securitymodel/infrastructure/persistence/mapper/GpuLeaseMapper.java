@@ -118,6 +118,44 @@ public interface GpuLeaseMapper {
     })
     List<GpuLease> findBlocked();
 
+    /**
+     * Any slot that still records this run as its owner. An unreleased row means the execution
+     * was never proven to have exited, so the attempt must not be started on another slot.
+     */
+    @Select("""
+            SELECT * FROM sys_gpu_lease
+            WHERE task_id = #{taskId} AND run_id = #{runId} AND released_at IS NULL
+            ORDER BY slot_id
+            """)
+    @Results(id = "gpuLeaseByRun", value = {
+            @Result(column = "slot_id", property = "slotId"),
+            @Result(column = "lease_token", property = "leaseToken"),
+            @Result(column = "task_id", property = "taskId"),
+            @Result(column = "run_id", property = "runId"),
+            @Result(column = "attempt", property = "attempt"),
+            @Result(column = "fencing_token", property = "fencingToken"),
+            @Result(column = "acquired_at", property = "acquiredAt"),
+            @Result(column = "heartbeat_at", property = "heartbeatAt"),
+            @Result(column = "expires_at", property = "expiresAt"),
+            @Result(column = "released_at", property = "releasedAt"),
+            @Result(column = "blocked_at", property = "blockedAt"),
+            @Result(column = "blocked_reason", property = "blockedReason")
+    })
+    List<GpuLease> findUnreleasedByRun(@Param("taskId") Long taskId,
+                                       @Param("runId") String runId);
+
+    /** Quarantines every slot that still names this run, independent of the slot identity. */
+    @Update("""
+            UPDATE sys_gpu_lease
+            SET blocked_at = #{now}, blocked_reason = #{reason}
+            WHERE task_id = #{taskId} AND run_id = #{runId}
+              AND released_at IS NULL AND blocked_at IS NULL
+            """)
+    int blockByRun(@Param("taskId") Long taskId,
+                   @Param("runId") String runId,
+                   @Param("reason") String reason,
+                   @Param("now") LocalDateTime now);
+
     @Select("""
             SELECT * FROM sys_gpu_lease WHERE slot_id = #{slotId}
             """)

@@ -124,6 +124,38 @@ public interface PreDefenseTaskMapper extends BaseMapper<PreDefenseTask> {
             @Param("runId") String runId,
             @Param("progress") Integer progress);
 
+    /**
+     * Fenced progress writeback for a Worker-owned run. The lease row is the fencing authority:
+     * the update applies only while this exact {@code lease_token} still owns the slot, the slot
+     * is not quarantined and the TTL has not lapsed. A Worker that comes back after its lease
+     * expired therefore writes 0 rows instead of reviving a stale execution.
+     */
+    @Update("""
+            UPDATE sys_pre_defense
+            SET progress = #{progress},
+                update_time = NOW()
+            WHERE task_id = #{taskId}
+              AND current_run_id = #{runId}
+              AND current_attempt = #{attempt}
+              AND status = 'running'
+              AND EXISTS (
+                  SELECT 1 FROM sys_gpu_lease l
+                  WHERE l.slot_id = #{slotId}
+                    AND l.lease_token = #{leaseToken}
+                    AND l.released_at IS NULL
+                    AND l.blocked_at IS NULL
+                    AND l.expires_at >= #{now}
+              )
+            """)
+    int updateRunningProgressFenced(
+            @Param("taskId") Long taskId,
+            @Param("runId") String runId,
+            @Param("attempt") Integer attempt,
+            @Param("progress") Integer progress,
+            @Param("slotId") String slotId,
+            @Param("leaseToken") String leaseToken,
+            @Param("now") LocalDateTime now);
+
     @Update("""
             UPDATE sys_pre_defense
             SET output_dataset_id = #{outputDatasetId},
@@ -172,6 +204,34 @@ public interface PreDefenseTaskMapper extends BaseMapper<PreDefenseTask> {
             @Param("progress") int progress,
             @Param("endTime") LocalDateTime endTime);
 
+    /** Fenced terminal writeback: same lease authority as {@link #updateRunningProgressFenced}. */
+    @Update("""
+            UPDATE sys_pre_defense
+            SET cleaning_result = #{result}, status = #{status}, progress = #{progress},
+                end_time = #{endTime}, update_time = NOW()
+            WHERE task_id = #{taskId} AND current_run_id = #{runId}
+              AND current_attempt = #{attempt} AND status = 'running'
+              AND EXISTS (
+                  SELECT 1 FROM sys_gpu_lease l
+                  WHERE l.slot_id = #{slotId}
+                    AND l.lease_token = #{leaseToken}
+                    AND l.released_at IS NULL
+                    AND l.blocked_at IS NULL
+                    AND l.expires_at >= #{now}
+              )
+            """)
+    int finishWithResultForAttemptFenced(
+            @Param("taskId") Long taskId,
+            @Param("runId") String runId,
+            @Param("attempt") Integer attempt,
+            @Param("result") String result,
+            @Param("status") String status,
+            @Param("progress") int progress,
+            @Param("endTime") LocalDateTime endTime,
+            @Param("slotId") String slotId,
+            @Param("leaseToken") String leaseToken,
+            @Param("now") LocalDateTime now);
+
     @Update("""
             UPDATE sys_pre_defense
             SET status = 'canceled',
@@ -206,6 +266,40 @@ public interface PreDefenseTaskMapper extends BaseMapper<PreDefenseTask> {
             @Param("attempt") Integer attempt,
             @Param("failureResult") String failureResult,
             @Param("endTime") LocalDateTime endTime);
+
+    /**
+     * Fenced failure convergence. Used by a Worker that lost its lease: without the lease it has
+     * no authority to decide this attempt's terminal state, so 0 rows is the correct outcome.
+     */
+    @Update("""
+            UPDATE sys_pre_defense
+            SET status = 'failed',
+                progress = 0,
+                cleaning_result = #{failureResult},
+                end_time = #{endTime},
+                update_time = NOW()
+            WHERE task_id = #{taskId}
+              AND current_run_id = #{runId}
+              AND current_attempt = #{attempt}
+              AND status = 'running'
+              AND EXISTS (
+                  SELECT 1 FROM sys_gpu_lease l
+                  WHERE l.slot_id = #{slotId}
+                    AND l.lease_token = #{leaseToken}
+                    AND l.released_at IS NULL
+                    AND l.blocked_at IS NULL
+                    AND l.expires_at >= #{now}
+              )
+            """)
+    int failBeforeExecutionFenced(
+            @Param("taskId") Long taskId,
+            @Param("runId") String runId,
+            @Param("attempt") Integer attempt,
+            @Param("failureResult") String failureResult,
+            @Param("endTime") LocalDateTime endTime,
+            @Param("slotId") String slotId,
+            @Param("leaseToken") String leaseToken,
+            @Param("now") LocalDateTime now);
 
     @Update("""
             UPDATE sys_pre_defense

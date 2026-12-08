@@ -24,6 +24,12 @@ param(
     [int]$HealthTimeoutSeconds = 180,
     [int]$StubSeconds = 3,
     [int]$WorkerClaimSeconds = 0,
+    [int]$Worker1DbPort = 0,
+    [int]$GpuLeaseTtlSeconds = 0,
+    [int]$GpuHeartbeatMs = 0,
+    [int]$GpuBlockedProbeMs = 0,
+    [int]$GpuBlockedProbeInitialDelayMs = 0,
+    [int]$OwnershipHeartbeatMs = 0,
     [switch]$PrepareDatabase
 )
 
@@ -131,7 +137,8 @@ function Invoke-M3StartRollback([string]$Reason) {
 }
 
 function Start-M3Worker([string]$name, [int]$port, [string]$slot, [string]$lockName,
-                        [string]$workerId, [string]$stateRoot, [string]$marker) {
+                        [string]$workerId, [string]$stateRoot, [string]$marker,
+                        [int]$dbPortOverride = 0) {
     $workerEnv = @{
         R4_PYTHON_MODE = 'sleep'
         R4_PYTHON_SLEEP_SECONDS = ([string]$StubSeconds)
@@ -139,13 +146,25 @@ function Start-M3Worker([string]$name, [int]$port, [string]$slot, [string]$lockN
         M3_STUB_MARKER = $marker
         M3_STUB_WORKER_ID = $workerId
     }
-    Write-Host "starting $name workerId=$workerId port=$port slot=$slot lock=$lockName stub=$StubSeconds s claim=$WorkerClaimSeconds s"
+    $workerCommon = $common.Clone()
+    $effectiveDbPort = $DbPort
+    if ($dbPortOverride -gt 0) {
+        $effectiveDbPort = $dbPortOverride
+        # Only this Worker is pointed at the cuttable proxy; API and the other Worker keep
+        # the direct database port so the outage stays scoped to one instance.
+        $workerCommon.DbPort = $dbPortOverride
+    }
+    Write-Host "starting $name workerId=$workerId port=$port slot=$slot lock=$lockName stub=$StubSeconds s claim=$WorkerClaimSeconds s dbPort=$effectiveDbPort"
     $workspace = Join-Path $stateRoot 'executor'
     New-Item -ItemType Directory -Force -Path $workspace | Out-Null
-    & (Join-Path $PSScriptRoot 'Start-SecurityModelStack.ps1') @common `
+    & (Join-Path $PSScriptRoot 'Start-SecurityModelStack.ps1') @workerCommon `
         -Role worker -WorkerPort $port -StateRoot $stateRoot -InstanceId $workerId `
         -GpuSlotId $slot -WorkerOwnershipLockName $lockName -WorkerId $workerId `
         -WorkerMaxRetries 20 -GpuBusyRetryDelaySeconds 1 -WorkerClaimSeconds $WorkerClaimSeconds `
+        -GpuLeaseTtlSeconds $GpuLeaseTtlSeconds -GpuHeartbeatMs $GpuHeartbeatMs `
+        -GpuBlockedProbeMs $GpuBlockedProbeMs `
+        -GpuBlockedProbeInitialDelayMs $GpuBlockedProbeInitialDelayMs `
+        -OwnershipHeartbeatMs $OwnershipHeartbeatMs `
         -WorkerEnvironment $workerEnv -ExecutorWorkspace $workspace
 }
 
@@ -160,7 +179,7 @@ try {
     $worker1Marker = Join-Path $StateRoot 'worker-1-events.jsonl'
     $worker2Marker = Join-Path $StateRoot 'worker-2-events.jsonl'
     Start-M3Worker 'worker-1' $Worker1Port $slot1 'security_model_r4_worker_w1' `
-        'worker-m3-w1' $worker1State $worker1Marker
+        'worker-m3-w1' $worker1State $worker1Marker $Worker1DbPort
     Start-M3Worker 'worker-2' $Worker2Port $slot2 'security_model_r4_worker_w2' `
         'worker-m3-w2' $worker2State $worker2Marker
 
@@ -211,10 +230,18 @@ try {
             [ordered]@{ id = 'worker-m3-w1'; port = $Worker1Port; pid = $worker1.processes[0].pid;
                 processStartTime = $worker1.processes[0].processStartTime;
                 stateRoot = $worker1State; gpuSlotId = $slot1; eventLog = $worker1Marker;
+                dbPort = $worker1.dbPort; gpuLeaseTtlSeconds = $worker1.gpuLeaseTtlSeconds;
+                gpuHeartbeatMs = $worker1.gpuHeartbeatMs;
+                gpuBlockedProbeMs = $worker1.gpuBlockedProbeMs;
+                ownershipHeartbeatMs = $worker1.ownershipHeartbeatMs;
                 startedAt = $worker1.startedAt },
             [ordered]@{ id = 'worker-m3-w2'; port = $Worker2Port; pid = $worker2.processes[0].pid;
                 processStartTime = $worker2.processes[0].processStartTime;
                 stateRoot = $worker2State; gpuSlotId = $slot2; eventLog = $worker2Marker;
+                dbPort = $worker2.dbPort; gpuLeaseTtlSeconds = $worker2.gpuLeaseTtlSeconds;
+                gpuHeartbeatMs = $worker2.gpuHeartbeatMs;
+                gpuBlockedProbeMs = $worker2.gpuBlockedProbeMs;
+                ownershipHeartbeatMs = $worker2.ownershipHeartbeatMs;
                 startedAt = $worker2.startedAt }
         )
         rabbit = [ordered]@{ host = $RabbitHost; port = $RabbitPort; vhost = $RabbitVhost }

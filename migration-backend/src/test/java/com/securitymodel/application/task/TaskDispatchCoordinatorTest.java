@@ -284,6 +284,32 @@ class TaskDispatchCoordinatorTest {
         verify(executor, never()).runPreDefense(any());
     }
 
+    @Test
+    void consumeRefusesToStartWhileTheRunStillHoldsAnUnreleasedLease() {
+        TaskDispatchIntent intent = intent();
+        when(intentService.readRequest(intent)).thenReturn(request());
+        ObjectNode runtime = objectMapper.createObjectNode();
+        runtime.set("datasetFingerprint", objectMapper.createObjectNode().put("available", true));
+        runtime.set("algorithmFingerprint", objectMapper.createObjectNode().put("available", true));
+        when(fingerprintService.buildRuntimeSnapshot(any())).thenReturn(runtime);
+        when(fingerprintService.sha256(any())).thenReturn(intent.getRuntimeHash());
+        GpuLease stale = new GpuLease();
+        stale.setSlotId("default-gpu-0");
+        stale.setLeaseToken("old-token");
+        when(gpuLeaseService.findUnreleasedByRun(1L, "run-1"))
+                .thenReturn(java.util.List.of(stale));
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                TaskDispatchCoordinator.QueueDispatchResult.BUSY,
+                coordinator.consume(intent, task()));
+
+        // The slot is quarantined and the attempt is never promoted or started again.
+        verify(gpuLeaseService).quarantineUnprovenRun(1L, "run-1", "EXECUTION_UNPROVEN");
+        verify(intentService, never()).markSubmitting(any(), any(), any(), any());
+        verify(gpuLeaseService, never()).acquire(any(), any(), any());
+        verify(executor, never()).executeAndWait(any());
+    }
+
     private DefenseTaskRequest request() {
         return DefenseTaskRequest.builder()
                 .taskId(1L).runId("run-1").attempt(1).taskName("LDD")

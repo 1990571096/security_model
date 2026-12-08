@@ -122,6 +122,16 @@ public class TaskDispatchCoordinator {
         }
         DispatchClaimTransactionService.ClaimOutcome claim;
         try {
+            // Never start this attempt while a slot still records the run as its owner: the
+            // previous holder vanished without proving its Python exited, and a second slot
+            // would then run the same attempt twice. Quarantine is written outside the claim
+            // transaction so the isolation decision survives the GPU_ failure below.
+            if (!gpuLeaseService.findUnreleasedByRun(intent.getTaskId(), intent.getRunId()).isEmpty()) {
+                gpuLeaseService.quarantineUnprovenRun(intent.getTaskId(), intent.getRunId(),
+                        "EXECUTION_UNPROVEN");
+                throw new TaskCommandException(
+                        "GPU_LEASE_EXPIRED: 该轮次仍有未释放的执行租约，执行归属未确认退出，槽位保持隔离");
+            }
             claim = claimTransactionService.claim(intent, LocalDateTime.now());
         } catch (TaskCommandException exception) {
             if (exception.getMessage() != null && exception.getMessage().startsWith("GPU_")) {

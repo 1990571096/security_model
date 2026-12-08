@@ -34,6 +34,11 @@ param(
     [int]$WorkerMaxRetries = 0,
     [int]$GpuBusyRetryDelaySeconds = 0,
     [int]$WorkerClaimSeconds = 0,
+    [int]$GpuLeaseTtlSeconds = 0,
+    [int]$GpuHeartbeatMs = 0,
+    [int]$GpuBlockedProbeMs = 0,
+    [int]$GpuBlockedProbeInitialDelayMs = 0,
+    [int]$OwnershipHeartbeatMs = 0,
     [hashtable]$WorkerEnvironment = @{},
     [long]$CleanupBudgetSeconds = 30,
     [long]$PersistBudgetSeconds = 30,
@@ -304,6 +309,21 @@ function Start-StackProcess([string]$name, [string]$role, [int]$port) {
         if ($WorkerClaimSeconds -gt 0) {
             $args += "--security-model.dispatch.worker.consumption-claim-seconds=$WorkerClaimSeconds"
         }
+        if ($OwnershipHeartbeatMs -gt 0) {
+            $args += "--security-model.dispatch.worker.ownership-heartbeat-ms=$OwnershipHeartbeatMs"
+        }
+        if ($GpuLeaseTtlSeconds -gt 0) {
+            $args += "--security-model.executor.gpu.lease-ttl-seconds=$GpuLeaseTtlSeconds"
+        }
+        if ($GpuHeartbeatMs -gt 0) {
+            $args += "--security-model.executor.gpu.heartbeat-interval-ms=$GpuHeartbeatMs"
+        }
+        if ($GpuBlockedProbeMs -gt 0) {
+            $args += "--security-model.executor.gpu.blocked-probe-interval-ms=$GpuBlockedProbeMs"
+        }
+        if ($GpuBlockedProbeInitialDelayMs -gt 0) {
+            $args += "--security-model.executor.gpu.blocked-probe-initial-delay-ms=$GpuBlockedProbeInitialDelayMs"
+        }
     }
     if (![string]::IsNullOrWhiteSpace($PythonScript)) {
         # JVM system property is resolved before Spring's environment post-processing,
@@ -394,6 +414,10 @@ try {
         gpuSlotId = $(if ($Role -in @('all', 'worker') -and ![string]::IsNullOrWhiteSpace($GpuSlotId)) { $GpuSlotId } else { $null })
         workerId = $(if ($Role -in @('all', 'worker') -and ![string]::IsNullOrWhiteSpace($WorkerId)) { $WorkerId } else { $null })
         workerClaimSeconds = $(if ($Role -in @('all', 'worker') -and $WorkerClaimSeconds -gt 0) { $WorkerClaimSeconds } else { $null })
+        gpuLeaseTtlSeconds = $(if ($Role -in @('all', 'worker') -and $GpuLeaseTtlSeconds -gt 0) { $GpuLeaseTtlSeconds } else { $null })
+        gpuHeartbeatMs = $(if ($Role -in @('all', 'worker') -and $GpuHeartbeatMs -gt 0) { $GpuHeartbeatMs } else { $null })
+        gpuBlockedProbeMs = $(if ($Role -in @('all', 'worker') -and $GpuBlockedProbeMs -gt 0) { $GpuBlockedProbeMs } else { $null })
+        ownershipHeartbeatMs = $(if ($Role -in @('all', 'worker') -and $OwnershipHeartbeatMs -gt 0) { $OwnershipHeartbeatMs } else { $null })
         ownershipLockName = $(if ($Role -in @('all', 'worker') -and ![string]::IsNullOrWhiteSpace($WorkerOwnershipLockName)) { $WorkerOwnershipLockName } else { $null })
         pythonExecutable = $PythonExecutable
         ackBudgetChecked = $ackBudgetChecked

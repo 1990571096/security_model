@@ -177,6 +177,11 @@ public class DispatchMessageHandler {
                     LocalDateTime.now())) {
                 return deferRemoteExecution(event, payloadJson, retryCount, claimToken);
             }
+            // Unreleased lease row without a live owner: the holder stopped heartbeating but
+            // never proved its Python exited. Quarantine the slot before converging so a later
+            // message cannot start the same attempt on another slot.
+            gpuLeaseService.quarantineUnprovenRun(event.taskId(), event.runId(),
+                    "EXECUTION_UNPROVEN");
             dispatchCoordinator.failAndAbandonWorkerAttempt(event.taskId(), event.runId(), event.attempt(),
                     "DISPATCH_UNCERTAIN_RECOVERY",
                     "消费重投时无本地执行归属，无法确认执行结果，按失败收敛并请用户重试");

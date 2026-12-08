@@ -202,6 +202,30 @@ public class GpuLeaseService {
                 LocalDateTime.now());
     }
 
+    /**
+     * Any slot still naming this run as owner, released or not distinguished by the caller.
+     * Used as the "execution already exists" gate before an attempt is started again.
+     */
+    public List<GpuLease> findUnreleasedByRun(Long taskId, String runId) {
+        if (taskId == null || !StringUtils.hasText(runId)) {
+            return List.of();
+        }
+        return mapper.findUnreleasedByRun(taskId, runId);
+    }
+
+    /**
+     * Quarantines every slot that still names this run. Called when an attempt turns out to have
+     * an unreleased lease: TTL expiry proves only that heartbeats stopped, so the slot must stay
+     * isolated until a probe confirms the process tree is gone.
+     */
+    public int quarantineUnprovenRun(Long taskId, String runId, String reason) {
+        if (taskId == null || !StringUtils.hasText(runId)) {
+            return 0;
+        }
+        return mapper.blockByRun(taskId, runId,
+                StringUtils.hasText(reason) ? reason : "EXECUTION_UNPROVEN", LocalDateTime.now());
+    }
+
     /** Quarantined slots, re-probed by {@code GpuLeaseBlockedProbe}. */
     public List<GpuLease> findBlocked() {
         return mapper.findBlocked();

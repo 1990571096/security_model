@@ -308,6 +308,13 @@ class DispatchMessageHandlerTest {
 
         verify(coordinator).failAndAbandonWorkerAttempt(eq(11L), eq("run-1"), eq(1),
                 eq("DISPATCH_UNCERTAIN_RECOVERY"), anyString());
+        // The slot must be quarantined before the attempt is converged, so a later message
+        // cannot start the same attempt on another slot.
+        var orderedQuarantine = inOrder(gpuLeaseService, coordinator);
+        orderedQuarantine.verify(gpuLeaseService).quarantineUnprovenRun(11L, "run-1",
+                "EXECUTION_UNPROVEN");
+        orderedQuarantine.verify(coordinator).failAndAbandonWorkerAttempt(eq(11L), eq("run-1"),
+                eq(1), eq("DISPATCH_UNCERTAIN_RECOVERY"), anyString());
         verify(consumptionService).markTerminal(eq("m-1"), eq("token"), eq("failed"),
                 anyString(), any());
     }

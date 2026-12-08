@@ -334,8 +334,25 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         }
     }
 
+    /**
+     * Progress is a lease-fenced writeback. The Worker only learns that it lost the slot after
+     * the fact, so the SQL itself must reject a write made with a lease that expired, was
+     * released, or was superseded; 0 rows is recorded instead of silently reviving a stale run.
+     */
     private void updateProgress(DefenseTaskRequest request, int progress) {
-        taskMapper.updateRunningProgress(request.getTaskId(), request.getRunId(), progress);
+        if (!StringUtils.hasText(request.getGpuLeaseToken())
+                || !StringUtils.hasText(request.getGpuSlotId())) {
+            taskMapper.updateRunningProgress(request.getTaskId(), request.getRunId(), progress);
+            return;
+        }
+        int updated = taskMapper.updateRunningProgressFenced(request.getTaskId(), request.getRunId(),
+                request.getAttempt(), progress, request.getGpuSlotId(), request.getGpuLeaseToken(),
+                java.time.LocalDateTime.now());
+        if (updated != 1) {
+            log.warn("陈旧进度写回被拒绝: taskId={}, runId={}, attempt={}, progress={}, slot={}",
+                    request.getTaskId(), request.getRunId(), request.getAttempt(), progress,
+                    request.getGpuSlotId());
+        }
     }
 
     private void updateProgressFromSnapshot(DefenseTaskRequest request, Path progressFile) {
@@ -360,9 +377,26 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
     }
 
     private boolean finish(DefenseTaskRequest request, String status, String result) {
-        return taskMapper.finishWithResultForAttempt(request.getTaskId(), request.getRunId(),
-                request.getAttempt(), result, status, "success".equals(status) ? 100 : 0,
-                java.time.LocalDateTime.now()) == 1;
+        int progress = "success".equals(status) ? 100 : 0;
+        if (!StringUtils.hasText(request.getGpuLeaseToken())
+                || !StringUtils.hasText(request.getGpuSlotId())) {
+            return taskMapper.finishWithResultForAttempt(request.getTaskId(), request.getRunId(),
+                    request.getAttempt(), result, status, progress,
+                    java.time.LocalDateTime.now()) == 1;
+        }
+        int updated = taskMapper.finishWithResultForAttemptFenced(request.getTaskId(),
+                request.getRunId(), request.getAttempt(), result, status, progress,
+                java.time.LocalDateTime.now(), request.getGpuSlotId(), request.getGpuLeaseToken(),
+                java.time.LocalDateTime.now());
+        if (updated != 1) {
+            // The result is real but this Worker may no longer decide the attempt: the lease
+            // expired, was released, or the slot was quarantined. Never claim success here.
+            log.warn("陈旧终态写回被拒绝，结果保持未收敛: taskId={}, runId={}, attempt={}, status={}, slot={}",
+                    request.getTaskId(), request.getRunId(), request.getAttempt(), status,
+                    request.getGpuSlotId());
+            return false;
+        }
+        return true;
     }
 
     private void fail(DefenseTaskRequest request, ExecutionContext context, String startedAt,
