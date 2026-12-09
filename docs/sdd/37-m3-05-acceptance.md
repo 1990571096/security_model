@@ -5,6 +5,7 @@
 - 验收矩阵条目：`30-reliable-multi-instance-development-plan.md` 第 143 行
 - 原始记录：`37-m3-05-acceptance.json`（探针输出）、`tmp/deploy-stack/security_model_r4_m3_20261209b/m3-05-cancel/`（双 Worker 日志、进程事件、`state.json`）
 - 判定：**20/20 断言通过**，`passed=true`
+- CI：`d64efe6` 的 `Migration Quality` 五个 Job 全绿（`backend` / `python` / `frontend` / `init-scripts` / `deployment-scripts`），run `48205502254`
 
 ## 1. 演练范围
 
