@@ -2,8 +2,22 @@
   "stage": "M3-06",
   "date": "2026-12-09",
   "baseline": "10217d0",
-  "drillCommit": null,
-  "ci": [],
+  "drillCommit": "3d616c1",
+  "ci": [
+    {
+      "workflow": "Migration Quality",
+      "run": 48234802522,
+      "headSha": "3d616c1a038d5d6557f5a68193d2b0159b84c93e",
+      "conclusion": "success",
+      "jobs": [
+        "backend",
+        "python",
+        "frontend",
+        "init-scripts",
+        "deployment-scripts"
+      ]
+    }
+  ],
   "verdict": {
     "passed": true,
     "checksTotal": 34,

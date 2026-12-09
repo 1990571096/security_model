@@ -5,7 +5,8 @@
 - 验收矩阵条目：`30-reliable-multi-instance-development-plan.md` 第 144 行
 - 原始记录：`38-m3-06-acceptance.json`（机器可读汇总）、探针原始输出 `tmp/m3-06-acceptance6.json`、`tmp/deploy-stack/security_model_r4_m3_20261209g/m3-06-outage/`（双 Worker 日志、进程事件、`state.json`、`topology.json`）、代理事件 `events.jsonl`
 - 判定：**34/34 断言通过**，`passed=true`
-- CI：见第 9 节
+- 实现提交：`3d616c1`（起点基线 `10217d0`）
+- CI：`3d616c1` 的 `Migration Quality` 五个 Job 全绿（`backend` / `python` / `frontend` / `init-scripts` / `deployment-scripts`），run `48234802522`
 
 ## 1. 演练范围
 
@@ -159,7 +160,7 @@
   4. 通过全部断言，但两处派生指标口径有误（`slotRelease` 用最后一次 `released_at` 作锚点；`intentsOpen` 把 `submitted` 计入积压）。
   5. 作废：`mysql` 客户端输出按 UTF-8 严格解码，遇到存量中文错误信息抛 `UnicodeDecodeError`。
   6. 有效：本文全部数据来自该次运行，34/34 通过。
-- CI：`Migration Quality` 五个 Job（`backend` / `python` / `frontend` / `init-scripts` / `deployment-scripts`）结果见 `38-m3-06-acceptance.json` 的 `ci` 字段与本文件末尾记录。
+- CI：`3d616c1` 的 `Migration Quality` run `48234802522` 五个 Job 全绿（`backend` / `python` / `frontend` / `init-scripts` / `deployment-scripts`）。
 
 ## 10. 限制
 
