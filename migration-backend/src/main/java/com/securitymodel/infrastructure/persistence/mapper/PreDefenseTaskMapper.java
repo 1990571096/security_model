@@ -10,6 +10,7 @@ import org.apache.ibatis.annotations.Update;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 @Mapper
 public interface PreDefenseTaskMapper extends BaseMapper<PreDefenseTask> {
@@ -321,12 +322,19 @@ public interface PreDefenseTaskMapper extends BaseMapper<PreDefenseTask> {
             @Param("cleaningResult") String cleaningResult,
             @Param("endTime") LocalDateTime endTime);
 
+    /**
+     * Cancellation state of one exact execution identity. The Worker asks this for each attempt it
+     * is running locally, so the answer cannot depend on how many other tasks were canceled more
+     * recently (a bounded global "latest N canceled" window can be flooded by unrelated rows).
+     */
     @Select("""
             SELECT * FROM sys_pre_defense
-            WHERE status = 'canceled' AND update_time >= #{cutoff}
-            ORDER BY update_time DESC
-            LIMIT #{limit}
+            WHERE task_id = #{taskId}
+              AND status = 'canceled'
+              AND current_run_id = #{runId}
+              AND current_attempt = #{attempt}
             """)
-    List<PreDefenseTask> findCanceledSince(@Param("cutoff") LocalDateTime cutoff,
-                                           @Param("limit") int limit);
+    Optional<PreDefenseTask> findCanceledAttempt(@Param("taskId") Long taskId,
+                                                 @Param("runId") String runId,
+                                                 @Param("attempt") Integer attempt);
 }

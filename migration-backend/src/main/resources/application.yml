@@ -104,7 +104,6 @@ security-model:
       # 7200000 ms; the runbook compares this value with rabbitmqctl after startup.
       broker-consumer-timeout-seconds: ${SECURITY_MODEL_DISPATCH_WORKER_BROKER_CONSUMER_TIMEOUT_SECONDS:7200}
       cancel-scan-interval-ms: ${SECURITY_MODEL_DISPATCH_WORKER_CANCEL_SCAN_INTERVAL_MS:2000}
-      cancel-lookback-seconds: ${SECURITY_MODEL_DISPATCH_WORKER_CANCEL_LOOKBACK_SECONDS:3600}
       max-retries: ${SECURITY_MODEL_DISPATCH_WORKER_MAX_RETRIES:3}
       # 0 keeps the M2 default 5/30/120s retry ladder. M3 same-slot acceptance sets 1s
       # explicitly so a second Worker cannot trip the failure ladder while the slot is busy.
@@ -167,3 +166,4 @@ security-model:
       # Only one adapter is selected; implement AssistantModel to add a provider.
       provider: ${SECURITY_MODEL_ASSISTANT_MODEL_PROVIDER:disabled}
       enabled: ${SECURITY_MODEL_ASSISTANT_MODEL_ENABLED:false}
+

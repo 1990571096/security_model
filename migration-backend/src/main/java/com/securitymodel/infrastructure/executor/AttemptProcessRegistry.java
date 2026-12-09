@@ -40,7 +40,11 @@ public class AttemptProcessRegistry {
 
     private final Path workspace;
     private final ObjectMapper objectMapper;
-    private final java.util.Set<String> locallyAccepted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<LocalAttempt> locallyAccepted = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** One attempt this JVM accepted, i.e. exactly one (taskId, runId, attempt) execution slot. */
+    public record LocalAttempt(Long taskId, String runId, Integer attempt) {
+    }
 
     public AttemptProcessRegistry(
             ObjectMapper objectMapper,
@@ -61,28 +65,33 @@ public class AttemptProcessRegistry {
      */
     public void markAccepted(Long taskId, String runId, Integer attempt) {
         if (taskId != null && runId != null && attempt != null) {
-            locallyAccepted.add(key(taskId, runId, attempt));
+            locallyAccepted.add(new LocalAttempt(taskId, runId, attempt));
         }
     }
 
     public void clearAccepted(Long taskId, String runId, Integer attempt) {
         if (taskId != null && runId != null && attempt != null) {
-            locallyAccepted.remove(key(taskId, runId, attempt));
+            locallyAccepted.remove(new LocalAttempt(taskId, runId, attempt));
         }
     }
 
     public boolean isLocallyAccepted(Long taskId, String runId, Integer attempt) {
         return taskId != null && runId != null && attempt != null
-                && locallyAccepted.contains(key(taskId, runId, attempt));
+                && locallyAccepted.contains(new LocalAttempt(taskId, runId, attempt));
+    }
+
+    /**
+     * Snapshot of accepted attempts. Cancellation must query these identities directly instead of
+     * scanning a bounded window of global canceled rows, otherwise newer cancellations of other
+     * tasks can push a local target out of the window and delay its interruption indefinitely.
+     */
+    public List<LocalAttempt> localAcceptedAttempts() {
+        return List.copyOf(locallyAccepted);
     }
 
     /** Ops view: number of attempts this JVM has accepted and not yet cleared. */
     public int localAcceptedCount() {
         return locallyAccepted.size();
-    }
-
-    private String key(Long taskId, String runId, Integer attempt) {
-        return taskId + "|" + runId + "|" + attempt;
     }
 
     /** Write the pre-start marker; throws so the caller does not start a process it cannot trace. */
