@@ -52,6 +52,11 @@
     "checksPassed": 34,
     "checksFailed": []
   },
+  "review": {
+    "status": "accepted",
+    "acceptanceBaseline": "b91c2c0",
+    "scope": "Same-host dual JVMs, virtual GPU slots, stub executor, and a 10-minute single-Worker MySQL outage."
+  },
   "checks": {
     "proxyScopedToW1": true,
     "bothWorkersReadyAtStart": true,

@@ -119,6 +119,8 @@ security-model:
       dead-letter-routing-key: ${SECURITY_MODEL_DISPATCH_RABBIT_DLQ_ROUTING_KEY:task.dispatch.dead}
       retry-queue-prefix: ${SECURITY_MODEL_DISPATCH_RABBIT_RETRY_PREFIX:security-model.dispatch.retry.}
   executor:
+    artifacts:
+      shared-root: ${SECURITY_MODEL_ARTIFACT_SHARED_ROOT:}
     # Relay, cancellation scan and recovery must not share one scheduling thread.
     scheduler-pool-size: ${SECURITY_MODEL_EXECUTOR_SCHEDULER_POOL_SIZE:4}
   observability:

@@ -115,6 +115,7 @@ $apiAState = Join-Path $StateRoot 'api-a'
 $apiBState = Join-Path $StateRoot 'api-b'
 $worker1State = Join-Path $StateRoot 'worker-1'
 $worker2State = Join-Path $StateRoot 'worker-2'
+$sharedArtifactRoot = Join-Path $StateRoot 'shared-artifacts'
 $lb = $null
 
 function Invoke-M3StartRollback([string]$Reason) {
@@ -165,7 +166,8 @@ function Start-M3Worker([string]$name, [int]$port, [string]$slot, [string]$lockN
         -GpuBlockedProbeMs $GpuBlockedProbeMs `
         -GpuBlockedProbeInitialDelayMs $GpuBlockedProbeInitialDelayMs `
         -OwnershipHeartbeatMs $OwnershipHeartbeatMs `
-        -WorkerEnvironment $workerEnv -ExecutorWorkspace $workspace
+        -WorkerEnvironment $workerEnv -ExecutorWorkspace $workspace `
+        -SharedArtifactRoot $script:sharedArtifactRoot
 }
 
 try {
@@ -223,7 +225,15 @@ try {
         deadLetterQueue = $deadLetterQueue
         deadLetterRoutingKey = $deadLetterRoutingKey
         instanceIds = @{ apiA = $apiA.instanceId; apiB = $apiB.instanceId }
-        lb = [ordered]@{ port = $LbPort; pid = $lb.Id; statusUrl = "http://127.0.0.1:$LbPort/__lb/status" }
+        lb = [ordered]@{
+            port = $LbPort
+            pid = $lb.Id
+            processStartTime = $lb.StartTime.ToUniversalTime().ToString('o')
+            executablePath = $python
+            scriptPath = (Join-Path $PSScriptRoot 'm2_lb.py')
+            logPath = $lbLog
+            statusUrl = "http://127.0.0.1:$LbPort/__lb/status"
+        }
         apiA = [ordered]@{ port = $ApiAPort; pid = $apiA.processes[0].pid; stateRoot = $apiAState }
         apiB = [ordered]@{ port = $ApiBPort; pid = $apiB.processes[0].pid; stateRoot = $apiBState }
         workers = @(

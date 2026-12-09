@@ -113,6 +113,23 @@ Java 执行器 ──request.json──> Python 适配器 ──> VaB
 
 演示时不要只展示成功页。准备一个失败/取消场景，说明状态为什么不会被旧结果覆盖；再准备一次 `GET /api/observability/dispatch`，说明怎样区分“代码支持 MQ”和“当前启用 MQ”。
 
+## 十分钟可靠性演示
+
+这条路线用于讲后端工程能力。优先使用已保存的验收记录和脱敏证据，不要求临时重跑故障注入。讲之前确认本地没有遗留应用进程；若要现场启动服务，只使用独立 schema、独立 vhost 和专用端口。
+
+| 时间 | 展示内容 | 讲解重点 | 证据 |
+| --- | --- | --- | --- |
+| 0:00–1:00 | 拓扑图与阶段范围 | MySQL 是业务事实源；RabbitMQ 承担异步派发；本项目已验证的是同机多 JVM，不宣称跨物理机高可用 | [可靠派发与多实例计划](sdd/30-reliable-multi-instance-development-plan.md) |
+| 1:00–2:30 | 创建、确认启动与幂等键 | 创建任务保持 `pending`；显式启动才分配 run/attempt。并发同键请求收敛到同一任务和一套调度记录 | [M2 验收](sdd/32-m2-acceptance.md) |
+| 2:30–4:00 | Outbox、Relay、消费账本 | 业务事务先落库，Relay 在事务外发布；重复投递由账本、租约和任务轮次条件收敛，不承诺 exactly-once | [M1 验收](sdd/31-m1-acceptance.md)、[系统派发说明](system/06-reliability-and-dispatch.md) |
+| 4:00–5:30 | 双 API 与配额 | 展示两 API 间同键重放、用户/全局并发上限，以及锁等待或连接池耗尽时的稳定错误和重放恢复 | [M2 验收](sdd/32-m2-acceptance.md) |
+| 5:30–7:00 | 双 Worker 与槽位隔离 | 两 Worker 可并行使用不同虚拟槽；同槽任务不双占。说明槽位是数据库虚拟资源，不代表两张真实 GPU | [M3 总验收记录](sdd/33-m3-acceptance.md) |
+| 7:00–8:30 | Worker 断连与恢复 | 展示单 Worker 数据库断链、隔离期间另一 Worker 继续处理、恢复后 fencing token 变化及旧 token 写回 0 行 | [M3-06 验收](sdd/38-m3-06-acceptance.md) |
+| 8:30–9:30 | 共享产物与 API 故障 | API A 停止后 API B 读取同一报告/预览；跨用户访问仍为 403，attempt 产物路径互不覆盖 | [M3-07 验收](sdd/39-m3-07-acceptance.md) |
+| 9:30–10:00 | 诚实说明验收边界 | 区分生产 LDD/GPU 单机证据与多实例协议桩证据；跨物理机存储、真实 GPU 多 Worker 和生产部署不纳入当前结论 | [当前交付事实](sdd/26-current-delivery-facts.md) |
+
+演示时每个技术结论按“故障或风险 → 保护机制 → 可观察证据 → 未覆盖边界”四步说明。M3-07 当前记录为功能复审通过、等待最终候选 SHA 与 CI；在最终门禁完成前，不把 M3 整体描述为已签收。
+
 ## 讲清自己的贡献
 
 按四句话准备一个真实改动：

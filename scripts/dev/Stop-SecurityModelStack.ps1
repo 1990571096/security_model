@@ -11,7 +11,9 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if ([string]::IsNullOrWhiteSpace($StateRoot)) { $StateRoot = Join-Path $repoRoot 'tmp\deploy-stack' }
 
 $stateFiles = @(Get-ChildItem -LiteralPath $StateRoot -Recurse -File -Filter 'state.json' -ErrorAction SilentlyContinue)
-if ($stateFiles.Count -eq 0) {
+$topologyPath = Join-Path $StateRoot 'topology.json'
+$hasTopology = Test-Path -LiteralPath $topologyPath
+if ($stateFiles.Count -eq 0 -and -not $hasTopology) {
     Write-Host "no running stack state under $StateRoot"
     exit 0
 }
@@ -27,6 +29,20 @@ function Get-DescendantProcessIds([int]$parentId) {
 function Normalize-ExecutablePath([string]$path) {
     if ([string]::IsNullOrWhiteSpace($path)) { return '' }
     return [IO.Path]::GetFullPath($path).TrimEnd('\', '/')
+}
+
+function Convert-RecordedStartTimeToUtc($value) {
+    if ($value -is [datetimeoffset]) {
+        return ([datetimeoffset]$value).UtcDateTime
+    }
+    if ($value -is [datetime]) {
+        return ([datetime]$value).ToUniversalTime()
+    }
+    return ([DateTimeOffset]::Parse(
+        [string]$value,
+        [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::RoundtripKind
+    )).UtcDateTime
 }
 
 function Assert-ProcessIdentity($entry, [System.Diagnostics.Process]$process) {
@@ -50,7 +66,7 @@ function Assert-ProcessIdentity($entry, [System.Diagnostics.Process]$process) {
         throw "拒绝停止：pid=$pidValue 可执行文件不匹配，记录=$($entry.executablePath) 实际=$actualPath；保留 state"
     }
 
-    $recordedStartUtc = ([DateTimeOffset]::Parse([string]$entry.processStartTime)).UtcDateTime
+    $recordedStartUtc = Convert-RecordedStartTimeToUtc $entry.processStartTime
     $actualStartUtc = $process.StartTime.ToUniversalTime()
     if ([Math]::Abs(($actualStartUtc - $recordedStartUtc).TotalSeconds) -gt 5) {
         throw "拒绝停止：pid=$pidValue 启动时间不匹配，记录=$recordedStartUtc 实际=$actualStartUtc；保留 state"
@@ -163,14 +179,6 @@ function Read-StackState([string]$path) {
     # ConvertFrom-Json 在部分 PowerShell 版本会把 ISO 时间自动转成本地 DateTime；
     # 这里统一还原成 UTC ISO 字符串，避免停止时出现 8 小时时区偏差。
     $state = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-    foreach ($entry in @($state.processes)) {
-        if ($null -eq $entry) { continue }
-        if ($entry.processStartTime -is [datetime]) {
-            $entry.processStartTime = ([datetime]$entry.processStartTime).ToUniversalTime().ToString('o')
-        } elseif ($entry.processStartTime -is [datetimeoffset]) {
-            $entry.processStartTime = ([datetimeoffset]$entry.processStartTime).UtcDateTime.ToString('o')
-        }
-    }
     return $state
 }
 
@@ -201,4 +209,62 @@ foreach ($stateFile in $stateFiles) {
     $state | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $stoppedPath -Encoding utf8
     Remove-Item -LiteralPath $stateFile.FullName -Force
     Write-Host "stack stopped mode=$($state.mode) schema=$($state.schema) evidence=$stoppedPath"
+}
+
+if ($hasTopology) {
+    $topology = Get-Content -LiteralPath $topologyPath -Raw | ConvertFrom-Json
+    $lb = $topology.lb
+    if ($null -ne $lb -and $null -ne $lb.pid -and $null -ne $lb.port) {
+        $processId = [int]$lb.pid
+        $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+        if ($process) {
+            if ([string]::IsNullOrWhiteSpace([string]$lb.processStartTime) -or
+                [string]::IsNullOrWhiteSpace([string]$lb.executablePath) -or
+                [string]::IsNullOrWhiteSpace([string]$lb.scriptPath) -or
+                [string]::IsNullOrWhiteSpace([string]$lb.logPath)) {
+                throw "拒绝停止：M3 LB pid=$processId 的拓扑记录缺少进程身份字段；保留 topology"
+            }
+            if ($process.ProcessName -notmatch '^(python|pythonw)(\.exe)?$') {
+                throw "拒绝停止：M3 LB pid=$processId 不是 Python 进程，实际=$($process.ProcessName)"
+            }
+            $actualPath = $process.Path
+            if ([string]::IsNullOrWhiteSpace($actualPath)) {
+                $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$processId" -ErrorAction SilentlyContinue
+                $actualPath = if ($cim) { $cim.ExecutablePath } else { '' }
+            }
+            if ([string]::IsNullOrWhiteSpace($actualPath) -or
+                (Normalize-ExecutablePath $actualPath) -ne (Normalize-ExecutablePath ([string]$lb.executablePath))) {
+                throw "拒绝停止：M3 LB pid=$processId 可执行文件不匹配；保留 topology"
+            }
+            $recordedStartUtc = Convert-RecordedStartTimeToUtc $lb.processStartTime
+            $actualStartUtc = $process.StartTime.ToUniversalTime()
+            if ([Math]::Abs(($actualStartUtc - $recordedStartUtc).TotalSeconds) -gt 5) {
+                throw "拒绝停止：M3 LB pid=$processId 启动时间不匹配；保留 topology"
+            }
+            $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$processId" -ErrorAction SilentlyContinue
+            if (-not $cim -or [string]::IsNullOrWhiteSpace($cim.CommandLine) -or
+                $cim.CommandLine.IndexOf([string]$lb.scriptPath, [StringComparison]::OrdinalIgnoreCase) -lt 0 -or
+                $cim.CommandLine.IndexOf('--listen', [StringComparison]::OrdinalIgnoreCase) -lt 0 -or
+                $cim.CommandLine.IndexOf([string]$lb.logPath, [StringComparison]::OrdinalIgnoreCase) -lt 0) {
+                throw "拒绝停止：M3 LB pid=$processId 命令行与拓扑记录不匹配；保留 topology"
+            }
+            Stop-Process -Id $processId -ErrorAction Stop
+            Wait-Process -Id $processId -Timeout 10 -ErrorAction SilentlyContinue
+            if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
+                if (-not $Force) { throw "M3 LB 进程未退出 pid=$processId；可显式 -Force" }
+                Stop-Process -Id $processId -Force -ErrorAction Stop
+                Wait-Process -Id $processId -Timeout 5 -ErrorAction SilentlyContinue
+            }
+            if (Get-Process -Id $processId -ErrorAction SilentlyContinue) {
+                throw "M3 LB 强制停止后仍存活 pid=$processId"
+            }
+            Write-Host "M3 LB stopped pid=$processId port=$($lb.port)"
+        } else {
+            Write-Host "M3 LB pid=$processId already stopped"
+        }
+        Assert-PortReleased ([int]$lb.port) 'M3 LB'
+        $topology | Add-Member -NotePropertyName stoppedAt -NotePropertyValue (Get-Date).ToString('o') -Force
+        $topology | Add-Member -NotePropertyName lbStopped -NotePropertyValue $true -Force
+        $topology | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $topologyPath -Encoding utf8
+    }
 }

@@ -5,6 +5,7 @@ normal pre_defense result contract. The event file is per Worker so the acceptan
 can prove which Worker and GPU slot ran each task, and whether intervals overlapped.
 """
 import argparse
+import base64
 import json
 import os
 import sys
@@ -41,6 +42,7 @@ def main():
     worker_id = os.environ.get("M3_STUB_WORKER_ID", "")
     marker = Path(os.environ.get("M3_STUB_MARKER", "m3-01-stub-events.jsonl"))
     marker.parent.mkdir(parents=True, exist_ok=True)
+    print(f"stub task={task_id} run={run_id} worker={worker_id}", flush=True)
 
     started_at = utc_now()
     base = {
@@ -56,6 +58,10 @@ def main():
 
     task_dir = Path(args.progress_file).parent
     task_dir.mkdir(parents=True, exist_ok=True)
+    preview = task_dir / "preview.png"
+    preview.write_bytes(base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+    ))
     (task_dir / "python-children.json").write_text(
         json.dumps({"pids": [], "updated_at": started_at}, ensure_ascii=False),
         encoding="utf-8",
@@ -79,7 +85,13 @@ def main():
         "task_id": task_id,
         "run_id": run_id,
         "attempt": attempt,
-        "artifacts": {"marker": str(marker), "gpuSlotId": slot_id, "workerId": worker_id},
+        "artifacts": {
+            "path": str(task_dir),
+            "preview": str(preview),
+            "logs": [str(task_dir / "stdout.log")],
+            "gpuSlotId": slot_id,
+            "workerId": worker_id,
+        },
     }
     Path(args.result).write_text(json.dumps(result, ensure_ascii=False), encoding="utf-8")
     (task_dir / "python-children.json").write_text(

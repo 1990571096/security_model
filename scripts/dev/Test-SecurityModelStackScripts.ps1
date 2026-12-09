@@ -68,7 +68,26 @@ Assert-True ($output -match '不是 java 进程') "缺少身份拒绝原因: $ou
 Assert-True ([bool](Get-Process -Id $PID -ErrorAction SilentlyContinue)) "身份校验失败后当前测试进程被误杀"
 Remove-Item -LiteralPath $stateRoot -Recurse -Force -ErrorAction SilentlyContinue
 
-# 4) Rabbit state 不能跳过 Broker 检查；显式只传 5s 不能缩小标准重试队列范围。
+# 4) JSON ISO 时间被 PowerShell 转为 DateTime 后仍必须按 UTC 比较，不能偏移本地时区。
+$stopAst = [System.Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path $PSScriptRoot 'Stop-SecurityModelStack.ps1'), [ref]$tokens, [ref]$parseErrors)
+if ($parseErrors -and $parseErrors.Count -gt 0) {
+    throw "Stop-SecurityModelStack.ps1 解析失败: $($parseErrors[0].Message)"
+}
+$timeFunction = $stopAst.Find(
+    { param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq 'Convert-RecordedStartTimeToUtc' },
+    $true
+)
+if (-not $timeFunction) { throw 'Stop 脚本缺少 UTC 启动时间转换函数' }
+Invoke-Expression $timeFunction.Extent.Text
+$utcSample = '2026-12-09T07:41:38.3288034Z'
+$parsedSample = ('{"time":"' + $utcSample + '"}' | ConvertFrom-Json).time
+$normalizedSample = Convert-RecordedStartTimeToUtc $parsedSample
+Assert-True ([Math]::Abs(($normalizedSample - [DateTimeOffset]::Parse($utcSample).UtcDateTime).TotalSeconds) -lt 0.001) `
+    "JSON UTC 时间被错误转换: parsed=$parsedSample normalized=$normalizedSample"
+
+# 5) Rabbit state 不能跳过 Broker 检查；显式只传 5s 不能缩小标准重试队列范围。
 $gateStateRoot = Join-Path ([IO.Path]::GetTempPath()) "security-model-gate-test-$PID"
 New-Item -ItemType Directory -Force -Path $gateStateRoot | Out-Null
 $gateStatePath = Join-Path $gateStateRoot 'state.json'
@@ -96,7 +115,7 @@ $drainSource = Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\r4\R4.Drain
 Assert-True ($drainSource -match [regex]::Escape("`$requiredRetrySuffixes = @('1s', '5s', '30s', '120s')")) `
     'DrainCheck 标准重试队列未包含 .1s；M3 拓扑会漏检 1 秒重试积压'
 
-# 5) 远端节点必须先被拒绝，不能拿它的回环监听冒充本机 Broker。
+# 6) 远端节点必须先被拒绝，不能拿它的回环监听冒充本机 Broker。
 . (Join-Path $PSScriptRoot '..\r4\R4.Common.ps1')
 $remoteRejected = $false
 try {
@@ -107,7 +126,7 @@ try {
 }
 Assert-True $remoteRejected '远端 Broker 节点未被拒绝'
 
-# 6) 同机同端口必须按精确 IP 匹配；通配监听按地址族和本机地址校验。
+# 7) 同机同端口必须按精确 IP 匹配；通配监听按地址族和本机地址校验。
 $fakeRoot = Join-Path $gateStateRoot 'fake-rabbit'
 New-Item -ItemType Directory -Force -Path $fakeRoot | Out-Null
 $fakeCtl = Join-Path $fakeRoot 'rabbitmqctl.bat'

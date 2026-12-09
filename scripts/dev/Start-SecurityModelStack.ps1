@@ -27,6 +27,7 @@ param(
     [string]$PythonExecutable = 'python',
     [string]$PythonScript = $env:SECURITY_MODEL_EXECUTOR_PYTHON_SCRIPT,
     [string]$ExecutorWorkspace = '',
+    [string]$SharedArtifactRoot = '',
     [string]$FingerprintWorkspace = '',
     [string]$GpuSlotId = '',
     [string]$WorkerOwnershipLockName = '',
@@ -205,6 +206,11 @@ if (![string]::IsNullOrWhiteSpace($PythonScript)) {
     $ExecutorWorkspace = [IO.Path]::GetFullPath($ExecutorWorkspace)
     $commonArgs += "--security-model.executor.workspace=$ExecutorWorkspace"
     $commonArgs += "--security-model.executor.python.workspace=$ExecutorWorkspace"
+    if (![string]::IsNullOrWhiteSpace($SharedArtifactRoot)) {
+        $SharedArtifactRoot = [IO.Path]::GetFullPath($SharedArtifactRoot)
+        New-Item -ItemType Directory -Force -Path $SharedArtifactRoot | Out-Null
+        $commonArgs += "--security-model.executor.artifacts.shared-root=$SharedArtifactRoot"
+    }
     if (![string]::IsNullOrWhiteSpace($FingerprintWorkspace)) {
         $commonArgs += "--security-model.executor.python.fingerprint-workspace=$FingerprintWorkspace"
     }
