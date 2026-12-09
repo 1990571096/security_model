@@ -162,7 +162,7 @@
   6. 有效：本文全部数据来自该次运行，34/34 通过。
 - CI：`3d616c1` 的 `Migration Quality` run `48234802522` 五个 Job 全绿（`backend` / `python` / `frontend` / `init-scripts` / `deployment-scripts`）。
 - 记录 CI 的文档提交 `406a8f5` 触发过一次 `deployment-scripts` 瞬时失败：该 Job 在 25 秒内退出，失败步骤为 `Verify LDD acceptance run script with fake HTTP`（`scripts/dev/Test-LddAcceptanceRun.ps1`，不依赖本次改动的文件），同一脚本内容在 `3d616c1` 通过，其余 4 个 Job 仍全绿。该失败与 M3-06 改动无关，按环境抖动处理并重跑；重跑 run `6ec50cc` 的 `deployment-scripts` 重跑记录见下条。
-- 重跑：空提交不触发 `paths` 过滤，故以本文档定稿提交作为重跑载体；该提交的五个 Job 结果见仓库 Actions 中对应 run（`deployment-scripts` 复跑通过后本文档再补记 run 号）。
+- 重跑：空提交不触发 `paths` 过滤，故以本文档定稿提交 `b91c2c0` 作为重跑载体，结果五个 Job 全绿，run `48242415525`。同类瞬时失败在本分支已有先例（`862fed8` 的 run `47996085936`）。
 
 ## 10. 限制
 

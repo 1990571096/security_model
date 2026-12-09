@@ -15,7 +15,35 @@
         "frontend",
         "init-scripts",
         "deployment-scripts"
-      ]
+      ],
+      "note": "implementation commit"
+    },
+    {
+      "workflow": "Migration Quality",
+      "run": 48235537115,
+      "headSha": "406a8f50ab83b47d873309a8e37ae7b03575eedc",
+      "conclusion": "failure",
+      "jobs": [
+        "backend",
+        "python",
+        "frontend",
+        "init-scripts"
+      ],
+      "note": "deployment-scripts transient failure on docs-only commit; same script passed on 3d616c1"
+    },
+    {
+      "workflow": "Migration Quality",
+      "run": 48242415525,
+      "headSha": "b91c2c039eaac51de8e83618b0f0b469c4751cc3",
+      "conclusion": "success",
+      "jobs": [
+        "backend",
+        "python",
+        "frontend",
+        "init-scripts",
+        "deployment-scripts"
+      ],
+      "note": "docs commit rerun"
     }
   ],
   "verdict": {
