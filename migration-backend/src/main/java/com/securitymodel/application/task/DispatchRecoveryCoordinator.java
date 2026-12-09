@@ -212,6 +212,7 @@ public class DispatchRecoveryCoordinator {
         }
         try {
             return gpuLeaseService.findBlocked().stream()
+                    .filter(lease -> lease.getReleasedAt() == null)
                     .sorted(Comparator.comparing(lease -> lease.getTaskId() == null
                             ? "" : lease.getTaskId().toString()))
                     .map(lease -> lease.getTaskId() + ":" + lease.getRunId())

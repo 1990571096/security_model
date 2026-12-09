@@ -31,6 +31,11 @@ yarn-error.log*
 /tmp/
 secrets/
 
+# M3 drill proxy control files written at the repository root
+/control.txt
+/state.json
+/events.jsonl
+
 # Local VaB execution artifacts. The VaB source and experimental assets are external.
 algorithm-runtime/vab/runs/
 algorithm-runtime/vab/artifacts/

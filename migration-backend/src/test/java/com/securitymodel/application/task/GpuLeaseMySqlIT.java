@@ -267,6 +267,47 @@ class GpuLeaseMySqlIT {
         assertEquals(52L, second.getTaskId());
     }
 
+    /**
+     * M3-06 regression: a Worker whose DB link returns releases the quarantined lease by the
+     * token it still holds. The slot must lose the quarantine marker too, otherwise the recovery
+     * scan keeps counting it as blocked and the consumer never reopens.
+     */
+    @Test
+    void releaseByTokenClearsQuarantineSoTheSlotIsNotLost() {
+        GpuLease lease = leaseService.acquire(91L, "run-91", 1);
+        leaseService.markBlocked(91L, "run-91", "EXECUTION_UNPROVEN");
+        assertTrue(leaseMapper.findBlocked().stream().anyMatch(row -> SLOT.equals(row.getSlotId())),
+                "a quarantined slot must stay visible to the blocked probe");
+
+        leaseService.release(lease);
+
+        GpuLease released = leaseMapper.findBySlot(SLOT);
+        assertTrue(released.getBlockedAt() == null,
+                "releasing the owner must drop the quarantine marker of the same run");
+        assertFalse(leaseMapper.findBlocked().stream().anyMatch(row -> SLOT.equals(row.getSlotId())),
+                "a released slot must not keep the dispatch gate closed");
+        assertEquals(92L, leaseService.acquire(92L, "run-92", 1).getTaskId());
+    }
+
+    @Test
+    void leftoverBlockMarkerOnAReleasedRowIsClearedBeforeItBlocksTheGate() {
+        leaseService.acquire(93L, "run-93", 1);
+        leaseService.markBlocked(93L, "run-93", "EXECUTION_UNPROVEN");
+        // Emulate a row released by an older build that kept the quarantine marker.
+        jdbc.update("""
+                UPDATE sys_gpu_lease
+                SET lease_token = NULL, task_id = NULL, run_id = NULL, attempt = NULL,
+                    released_at = ?
+                WHERE slot_id = ?
+                """, Timestamp.valueOf(LocalDateTime.now()), SLOT);
+        assertFalse(leaseMapper.findBlocked().isEmpty(),
+                "the probe must still see the stale marker");
+
+        assertEquals(1, leaseService.clearReleasedBlock(SLOT));
+        assertTrue(leaseMapper.findBySlot(SLOT).getBlockedAt() == null);
+        assertEquals(94L, leaseService.acquire(94L, "run-94", 1).getTaskId());
+    }
+
     private boolean tryAcquire(CountDownLatch start, Long taskId, String runId) throws Exception {
         start.await(5, TimeUnit.SECONDS);
         try {

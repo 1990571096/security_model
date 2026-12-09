@@ -1,0 +1,2260 @@
+{
+  "stage": "M3-06",
+  "date": "2026-12-09",
+  "baseline": "10217d0",
+  "drillCommit": null,
+  "ci": [],
+  "verdict": {
+    "passed": true,
+    "checksTotal": 34,
+    "checksPassed": 34,
+    "checksFailed": []
+  },
+  "checks": {
+    "proxyScopedToW1": true,
+    "bothWorkersReadyAtStart": true,
+    "victimStartedOnW1": true,
+    "victimLeaseOnSlotA": true,
+    "victimAliveBeforeSever": true,
+    "severDetected": true,
+    "outageWindowHeld": true,
+    "workerRecoveredWithinBudget": true,
+    "slotAExplainableAfterRecovery": true,
+    "slotReleasedOnlyAfterExitEvidence": true,
+    "lateWritebackRejected": true,
+    "lateReleaseRejected": true,
+    "victimNotOverwrittenAsSuccess": true,
+    "slotAReusedAfterRecovery": true,
+    "slotAReuseFencingIncreased": true,
+    "slotAReuseSucceeded": true,
+    "slotANeverLeasedElsewhere": true,
+    "slotBlockedDuringOutage": true,
+    "healthyWorkerProcessedDuringOutage": true,
+    "quotaNeverExceeded": true,
+    "rejectionsExplainable": true,
+    "backpressureObserved": true,
+    "noDuplicateExecution": true,
+    "attemptsStayedOne": true,
+    "singleLedgerPerTask": true,
+    "allTasksTerminal": true,
+    "noUnreleasedLease": true,
+    "quotaRecycled": true,
+    "noUnknownRunning": true,
+    "victimConvergedUncertain": true,
+    "victimNoSecondExecution": true,
+    "holdObservedByHealthyWorker": true,
+    "ownershipClosedDuringOutage": true,
+    "recoveryScanConverged": true
+  },
+  "topology": {
+    "summary": "m3-06 ten-minute single-Worker DB outage",
+    "schema": "security_model_r4_m3_20261209g",
+    "stateRoot": "F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261209g\\m3-06-outage",
+    "workers": [
+      {
+        "id": "worker-m3-w1",
+        "port": 31083,
+        "pid": 36276,
+        "processStartTime": "2026-12-09T04:55:51.5299727Z",
+        "stateRoot": "F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261209g\\m3-06-outage\\worker-1",
+        "gpuSlotId": "m3-slot-a",
+        "eventLog": "F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261209g\\m3-06-outage\\worker-1-events.jsonl",
+        "ownershipLockName": "security_model_r4_worker_w1",
+        "dbPort": 13306,
+        "gpuLeaseTtlSeconds": 25,
+        "gpuHeartbeatMs": 5000,
+        "gpuBlockedProbeMs": 8000,
+        "ownershipHeartbeatMs": 5000,
+        "startedAt": "2026-12-09T12:56:03.9534029+08:00"
+      },
+      {
+        "id": "worker-m3-w2",
+        "port": 31084,
+        "pid": 32016,
+        "processStartTime": "2026-12-09T04:56:09.8050324Z",
+        "stateRoot": "F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261209g\\m3-06-outage\\worker-2",
+        "gpuSlotId": "m3-slot-b",
+        "eventLog": "F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261209g\\m3-06-outage\\worker-2-events.jsonl",
+        "ownershipLockName": "security_model_r4_worker_w2",
+        "dbPort": 3306,
+        "gpuLeaseTtlSeconds": 25,
+        "gpuHeartbeatMs": 5000,
+        "gpuBlockedProbeMs": 8000,
+        "ownershipHeartbeatMs": 5000,
+        "startedAt": "2026-12-09T12:56:22.2025169+08:00"
+      }
+    ],
+    "slots": {
+      "w1": "m3-slot-a",
+      "w2": "m3-slot-b"
+    },
+    "config": {
+      "prefetch": 1,
+      "intentScanBatchSize": 20,
+      "outboxBatchSize": 5,
+      "pendingExpireSeconds": 300,
+      "stubSeconds": 60.0,
+      "outageSeconds": 600.0,
+      "recoveryBudgetSeconds": 120.0,
+      "sampleIntervalSeconds": 30.0
+    }
+  },
+  "outage": {
+    "severedAt": "2026-12-09T04:56:47.298922+00:00",
+    "forwardedAt": "2026-12-09T05:06:53.039376+00:00",
+    "actualSeconds": 605.745,
+    "severDetectedSeconds": 4.08,
+    "recoverySeconds": 4.99,
+    "proxyEvents": {
+      "sever": 1,
+      "forward": 1
+    },
+    "severedAtProxy": "2026-12-09T12:56:47.385+08:00",
+    "forwardedAtProxy": "2026-12-09T13:06:53.130+08:00",
+    "probeWindowSeconds": 600.24,
+    "recoveryMeasuredFrom": "2026-12-09T05:06:53.039376+00:00",
+    "recoverySecondsFromProxyForward": 4.26
+  },
+  "victim": {
+    "taskId": "2130527027650486274",
+    "runId": "8c65220b-8f51-4e11-956f-257ace711b15",
+    "attempt": 1,
+    "pid": 13152,
+    "leaseBeforeSever": {
+      "slotId": "m3-slot-a",
+      "taskId": "2130527027650486274",
+      "runId": "8c65220b-8f51-4e11-956f-257ace711b15",
+      "attempt": "1",
+      "fencingToken": 1,
+      "leaseToken": "206a3f33-42a3-409c-862d-40fae54a9ce1",
+      "acquiredAt": "2026-12-09 12:56:42.738",
+      "expiresAt": "2026-12-09 12:57:07.738",
+      "releasedAt": "",
+      "blockedAt": "",
+      "blockedReason": ""
+    },
+    "final": {
+      "status": "failed",
+      "runId": "8c65220b-8f51-4e11-956f-257ace711b15",
+      "attempt": "1",
+      "progress": "0",
+      "cleaningResult": "{\"stage\": \"dispatch\", \"run_id\": \"8c65220b-8f51-4e11-956f-257ace711b15\", \"status\": \"failed\", \"attempt\": 1, \"task_id\": 2130527027650486274, \"executor\": \"security-model-platform\", \"artifacts\": {}, \"error_code\": \"DISPATCH_UNCERTAIN_RECOVERY\", \"finished_at\": \"2026-12-09T12:57:55.771254700\", \"failure_reason\": \"执行失败，详情仅保留在服务端日志\"}",
+      "endTime": "2026-12-09 12:57:56"
+    },
+    "consumption": [
+      {
+        "messageId": "e18b6c19-0d0b-4cdf-addf-2f0bf8b448f1",
+        "status": "terminal",
+        "outcome": "failed",
+        "errorCode": "TASK_FAILED"
+      }
+    ],
+    "starts": 1
+  },
+  "isolation": {
+    "clearedLine": "2026-12-09 13:06:54.948 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位隔离解除: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=EXITED",
+    "secondsAfterForward": 1.91,
+    "holdLinesByHealthyWorker": 67,
+    "blockedAtFirst": [
+      {
+        "slotId": "m3-slot-a",
+        "taskId": "2130527027650486274",
+        "attempt": "1",
+        "fencingToken": 1,
+        "acquiredAt": "2026-12-09 12:56:42.738",
+        "expiresAt": "2026-12-09 12:57:11.014",
+        "releasedAt": "",
+        "blockedAt": "2026-12-09 12:57:55.764",
+        "blockedReason": "EXECUTION_UNPROVEN"
+      },
+      {
+        "slotId": "m3-slot-b",
+        "taskId": "2130527221507022849",
+        "attempt": "1",
+        "fencingToken": 2,
+        "acquiredAt": "2026-12-09 12:57:55.817",
+        "expiresAt": "2026-12-09 12:58:20.817",
+        "releasedAt": "",
+        "blockedAt": "",
+        "blockedReason": ""
+      }
+    ]
+  },
+  "slotRelease": {
+    "exitAt": "2026-12-09T04:57:43.152077+00:00",
+    "exitPid": 13152,
+    "reusedAt": "2026-12-09 13:06:57.417",
+    "lastReleasedAt": "2026-12-09 13:11:59.864",
+    "delaySeconds": 554.26
+  },
+  "slotAAfterRecovery": {
+    "reason": "superseded-by-higher-fencing",
+    "slotId": "m3-slot-a",
+    "taskId": "2130528378354786305",
+    "runId": "a4abc0bb-a25d-4cc6-b5ed-162e9bcc03f5",
+    "attempt": "1",
+    "fencingToken": 2,
+    "leaseToken": "bed79e23-7789-4a69-bf92-e8ce8e5b52a3",
+    "acquiredAt": "2026-12-09 13:06:57.417",
+    "expiresAt": "2026-12-09 13:07:22.417",
+    "releasedAt": "",
+    "blockedAt": "",
+    "blockedReason": ""
+  },
+  "lateWriteback": {
+    "rows": "0",
+    "releaseRows": "0",
+    "leaseToken": "206a3f33-42a3-409c-862d-40fae54a9ce1",
+    "victimStateAfterInjection": "failed"
+  },
+  "postRecovery": {
+    "taskId": "2130530900142317569",
+    "workerId": "worker-m3-w1",
+    "pid": 2720,
+    "final": "success"
+  },
+  "quota": {
+    "peak": {
+      "global": 10,
+      "user": 10,
+      "anyScope": 10
+    },
+    "limit": 10,
+    "final": {
+      "global": 0,
+      "user:1": 0
+    },
+    "rejections": [
+      {
+        "label": "m3-06-outage-20-1796792794",
+        "status": 400,
+        "code": "TASK_QUOTA_EXCEEDED",
+        "createStatus": 201,
+        "startStatus": 400,
+        "message": "当前运行任务数已达到系统上限 10"
+      },
+      {
+        "label": "m3-06-cap-00-1796792807",
+        "status": 400,
+        "code": "TASK_QUOTA_EXCEEDED",
+        "createStatus": 201,
+        "startStatus": 400,
+        "message": "当前运行任务数已达到系统上限 10"
+      }
+    ]
+  },
+  "backlog": {
+    "peak": {
+      "queue": 10,
+      "db": 12,
+      "outbox": 21
+    },
+    "recoveredAfterSeconds": 303.9
+  },
+  "healthyWorker": {
+    "completedDuringOutage": 10,
+    "detail": [
+      {
+        "taskId": "2130527078514810881",
+        "startedAt": "2026-12-09T04:56:55.412864+00:00",
+        "pid": 38268
+      },
+      {
+        "taskId": "2130527221507022849",
+        "startedAt": "2026-12-09T04:57:56.216799+00:00",
+        "pid": 2384
+      },
+      {
+        "taskId": "2130527349932417026",
+        "startedAt": "2026-12-09T04:58:56.751083+00:00",
+        "pid": 37904
+      },
+      {
+        "taskId": "2130527476273242114",
+        "startedAt": "2026-12-09T04:59:57.275270+00:00",
+        "pid": 29288
+      },
+      {
+        "taskId": "2130527602219802626",
+        "startedAt": "2026-12-09T05:00:57.775363+00:00",
+        "pid": 38044
+      },
+      {
+        "taskId": "2130527730225766401",
+        "startedAt": "2026-12-09T05:01:58.256482+00:00",
+        "pid": 20252
+      },
+      {
+        "taskId": "2130527856684032001",
+        "startedAt": "2026-12-09T05:02:58.776895+00:00",
+        "pid": 38488
+      },
+      {
+        "taskId": "2130527983477841922",
+        "startedAt": "2026-12-09T05:03:59.286293+00:00",
+        "pid": 37036
+      },
+      {
+        "taskId": "2130528111412502530",
+        "startedAt": "2026-12-09T05:04:59.772239+00:00",
+        "pid": 28344
+      },
+      {
+        "taskId": "2130528237493280769",
+        "startedAt": "2026-12-09T05:06:00.284374+00:00",
+        "pid": 30228
+      }
+    ]
+  },
+  "finalStates": {
+    "2130527027650486274": "failed",
+    "2130527078514810881": "success",
+    "2130527221507022849": "success",
+    "2130527349932417026": "success",
+    "2130527476273242114": "success",
+    "2130527602219802626": "success",
+    "2130527730225766401": "success",
+    "2130527856684032001": "success",
+    "2130527983477841922": "success",
+    "2130528111412502530": "success",
+    "2130528237493280769": "success",
+    "2130528378354786305": "success",
+    "2130528504292958209": "success",
+    "2130528630461816834": "success",
+    "2130528756429348866": "success",
+    "2130528882505932801": "success",
+    "2130529008397967361": "success",
+    "2130529134524882946": "success",
+    "2130529260370780162": "success",
+    "2130529388200583169": "success",
+    "2130530900142317569": "success"
+  },
+  "drained": true,
+  "drainedAfterPost": true,
+  "logs": {
+    "w1": {
+      "ownershipLost": 3,
+      "ownershipClosed": 2,
+      "ownershipRecovered": 1,
+      "recoveryScan": 2,
+      "isolationCleared": 1,
+      "dbError": 0,
+      "leaseReleaseDeferred": 1,
+      "dbErrorCount": 163,
+      "tail": 15
+    },
+    "w2": {
+      "isolationHeld": 2,
+      "isolationHeldCount": 67,
+      "tail": 10
+    },
+    "w1Tail": [
+      "\tat com.mysql.cj.protocol.a.SimplePacketReader.readHeader(SimplePacketReader.java:54)",
+      "\tat com.mysql.cj.protocol.a.SimplePacketReader.readHeader(SimplePacketReader.java:36)",
+      "\tat com.mysql.cj.protocol.a.NativeProtocol.readMessage(NativeProtocol.java:586)",
+      "\t... 19 common frames omitted",
+      "2026-12-09 13:06:49.292 ERROR [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 归属租约已丢失，停止消费并关闭调度门",
+      "2026-12-09 13:06:52.298 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerOwnershipLease - Worker 归属租约获取失败: lock=security_model_r4_worker_w1, reason=HikariPool-1 - Connection is not available, request timed out after 3004ms (total=0, active=0, idle=0, waiting=1)",
+      "2026-12-09 13:06:52.298 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 归属连接仍不可用，保持消费关闭并等待数据库恢复",
+      "2026-12-09 13:06:54.948 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位隔离解除: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=EXITED",
+      "2026-12-09 13:06:57.311 ERROR [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 归属租约已丢失，停止消费并关闭调度门",
+      "2026-12-09 13:06:57.312 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerOwnershipLease - Worker 归属租约已取得: lock=security_model_r4_worker_w1",
+      "2026-12-09 13:06:57.312 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 归属连接已恢复，重新执行恢复扫描后再开放消费",
+      "2026-12-09 13:06:57.322 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.t.DispatchRecoveryCoordinator - 存在未终态消费账本，恢复不接管: taskId=2130528237493280769, runId=0d8fd6f7-2b4c-4f3f-9578-38233dad83c0",
+      "2026-12-09 13:06:57.385 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.t.DispatchRecoveryCoordinator - 启动调度恢复完成: scanned=10, replayed=0, converged=9, deferred=1, errors=0, safeToConsume=true, quarantined=0, failedTasks=[]",
+      "2026-12-09 13:06:57.389 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 消费容器已在恢复完成后启动",
+      "2026-12-09 13:06:57.390 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 归属恢复完成，消费已重新开放"
+    ],
+    "w2Tail": [
+      "2026-12-09 13:05:39.873 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位仍隔离: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=UNKNOWN",
+      "2026-12-09 13:05:47.876 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位仍隔离: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=UNKNOWN",
+      "2026-12-09 13:05:55.880 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位仍隔离: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=UNKNOWN",
+      "2026-12-09 13:06:03.883 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位仍隔离: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=UNKNOWN",
+      "2026-12-09 13:06:11.898 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位仍隔离: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=UNKNOWN",
+      "2026-12-09 13:06:19.909 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位仍隔离: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=UNKNOWN",
+      "2026-12-09 13:06:27.913 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位仍隔离: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=UNKNOWN",
+      "2026-12-09 13:06:35.927 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位仍隔离: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=UNKNOWN",
+      "2026-12-09 13:06:43.937 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位仍隔离: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=UNKNOWN",
+      "2026-12-09 13:06:51.943 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseBlockedProbe - GPU 槽位仍隔离: taskId=2130527027650486274, runId=8c65220b-8f51-4e11-956f-257ace711b15, outcome=UNKNOWN"
+    ]
+  },
+  "samples": [
+    {
+      "at": "2026-12-09T04:56:37.487645+00:00",
+      "elapsedSeconds": 1.16,
+      "phase": "baseline",
+      "linkMode": "forward",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 0
+      },
+      "dbBacklog": {
+        "intentsOpen": 0,
+        "consumptionOpen": 0,
+        "outboxOpen": 0,
+        "total": 0
+      },
+      "quota": {
+        "global": 0
+      },
+      "leases": [],
+      "intents": {},
+      "outbox": {},
+      "consumption": {},
+      "runningAll": 0,
+      "workerState": {
+        "w1": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "UP",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T04:57:21.659822+00:00",
+      "elapsedSeconds": 45.34,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 2
+      },
+      "dbBacklog": {
+        "intentsOpen": 2,
+        "consumptionOpen": 2,
+        "outboxOpen": 0,
+        "total": 4
+      },
+      "quota": {
+        "global": 2,
+        "user:1": 2
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527078514810881",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:55.005",
+          "expiresAt": "2026-12-09 12:57:49.212",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "submitting": 2
+      },
+      "outbox": {
+        "published": 2
+      },
+      "consumption": {
+        "processing": 2
+      },
+      "runningAll": 2,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T04:57:52.168507+00:00",
+      "elapsedSeconds": 75.85,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 1,
+        "security-model.m3.dispatch.retry.20261209125513.120s": 1
+      },
+      "dbBacklog": {
+        "intentsOpen": 1,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 2
+      },
+      "quota": {
+        "global": 1,
+        "user:1": 1
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527221507022849",
+          "attempt": "1",
+          "fencingToken": 2,
+          "acquiredAt": "2026-12-09 12:57:55.817",
+          "expiresAt": "2026-12-09 12:58:20.817",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "submitted": 1,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 3
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 2
+      },
+      "runningAll": 1,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T04:58:22.298756+00:00",
+      "elapsedSeconds": 105.98,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 2,
+        "security-model.m3.dispatch.retry.20261209125513.120s": 1
+      },
+      "dbBacklog": {
+        "intentsOpen": 2,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 3
+      },
+      "quota": {
+        "global": 2,
+        "user:1": 2
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527221507022849",
+          "attempt": "1",
+          "fencingToken": 2,
+          "acquiredAt": "2026-12-09 12:57:55.817",
+          "expiresAt": "2026-12-09 12:58:49.358",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 1,
+        "submitted": 1,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 4
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 2
+      },
+      "runningAll": 2,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T04:58:52.375308+00:00",
+      "elapsedSeconds": 136.05,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 2,
+        "security-model.m3.dispatch.retry.20261209125513.120s": 1
+      },
+      "dbBacklog": {
+        "intentsOpen": 2,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 3
+      },
+      "quota": {
+        "global": 2,
+        "user:1": 2
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527349932417026",
+          "attempt": "1",
+          "fencingToken": 3,
+          "acquiredAt": "2026-12-09 12:58:56.337",
+          "expiresAt": "2026-12-09 12:59:21.337",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 1,
+        "submitted": 2,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 5
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 3
+      },
+      "runningAll": 2,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T04:59:22.405752+00:00",
+      "elapsedSeconds": 166.08,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 3,
+        "security-model.m3.dispatch.retry.20261209125513.120s": 1
+      },
+      "dbBacklog": {
+        "intentsOpen": 3,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 4
+      },
+      "quota": {
+        "global": 3,
+        "user:1": 3
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527349932417026",
+          "attempt": "1",
+          "fencingToken": 3,
+          "acquiredAt": "2026-12-09 12:58:56.337",
+          "expiresAt": "2026-12-09 12:59:49.474",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 2,
+        "submitted": 2,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 6
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 3
+      },
+      "runningAll": 3,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T04:59:52.479304+00:00",
+      "elapsedSeconds": 196.16,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 4
+      },
+      "dbBacklog": {
+        "intentsOpen": 3,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 4
+      },
+      "quota": {
+        "global": 3,
+        "user:1": 3
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527476273242114",
+          "attempt": "1",
+          "fencingToken": 4,
+          "acquiredAt": "2026-12-09 12:59:56.872",
+          "expiresAt": "2026-12-09 13:00:21.872",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 2,
+        "submitted": 3,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 7
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 4
+      },
+      "runningAll": 3,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:00:22.620220+00:00",
+      "elapsedSeconds": 226.3,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 5
+      },
+      "dbBacklog": {
+        "intentsOpen": 4,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 5
+      },
+      "quota": {
+        "global": 4,
+        "user:1": 4
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527476273242114",
+          "attempt": "1",
+          "fencingToken": 4,
+          "acquiredAt": "2026-12-09 12:59:56.872",
+          "expiresAt": "2026-12-09 13:00:49.642",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 3,
+        "submitted": 3,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 8
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 4
+      },
+      "runningAll": 4,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:00:52.800387+00:00",
+      "elapsedSeconds": 256.48,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 5
+      },
+      "dbBacklog": {
+        "intentsOpen": 4,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 5
+      },
+      "quota": {
+        "global": 4,
+        "user:1": 4
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527602219802626",
+          "attempt": "1",
+          "fencingToken": 5,
+          "acquiredAt": "2026-12-09 13:00:57.384",
+          "expiresAt": "2026-12-09 13:01:22.384",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 3,
+        "submitted": 4,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 9
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 5
+      },
+      "runningAll": 4,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:01:23.311293+00:00",
+      "elapsedSeconds": 286.99,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 6
+      },
+      "dbBacklog": {
+        "intentsOpen": 5,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 6
+      },
+      "quota": {
+        "global": 5,
+        "user:1": 5
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527602219802626",
+          "attempt": "1",
+          "fencingToken": 5,
+          "acquiredAt": "2026-12-09 13:00:57.384",
+          "expiresAt": "2026-12-09 13:01:49.801",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 4,
+        "submitted": 4,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 10
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 5
+      },
+      "runningAll": 5,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:01:53.399010+00:00",
+      "elapsedSeconds": 317.08,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 6
+      },
+      "dbBacklog": {
+        "intentsOpen": 5,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 6
+      },
+      "quota": {
+        "global": 5,
+        "user:1": 5
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527730225766401",
+          "attempt": "1",
+          "fencingToken": 6,
+          "acquiredAt": "2026-12-09 13:01:57.888",
+          "expiresAt": "2026-12-09 13:02:24.859",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 4,
+        "submitted": 5,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 11
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 6
+      },
+      "runningAll": 5,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:02:23.440830+00:00",
+      "elapsedSeconds": 347.12,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 7
+      },
+      "dbBacklog": {
+        "intentsOpen": 6,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 7
+      },
+      "quota": {
+        "global": 6,
+        "user:1": 6
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527730225766401",
+          "attempt": "1",
+          "fencingToken": 6,
+          "acquiredAt": "2026-12-09 13:01:57.888",
+          "expiresAt": "2026-12-09 13:02:54.921",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 5,
+        "submitted": 5,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 12
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 6
+      },
+      "runningAll": 6,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:02:53.922497+00:00",
+      "elapsedSeconds": 377.6,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 6
+      },
+      "dbBacklog": {
+        "intentsOpen": 6,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 7
+      },
+      "quota": {
+        "global": 6,
+        "user:1": 6
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527856684032001",
+          "attempt": "1",
+          "fencingToken": 7,
+          "acquiredAt": "2026-12-09 13:02:58.379",
+          "expiresAt": "2026-12-09 13:03:23.379",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 5,
+        "submitted": 6,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 13
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 7
+      },
+      "runningAll": 6,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:03:24.068037+00:00",
+      "elapsedSeconds": 407.75,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 7
+      },
+      "dbBacklog": {
+        "intentsOpen": 7,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 8
+      },
+      "quota": {
+        "global": 7,
+        "user:1": 7
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527856684032001",
+          "attempt": "1",
+          "fencingToken": 7,
+          "acquiredAt": "2026-12-09 13:02:58.379",
+          "expiresAt": "2026-12-09 13:03:50.040",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 6,
+        "submitted": 6,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 14
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 7
+      },
+      "runningAll": 7,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:03:54.492950+00:00",
+      "elapsedSeconds": 438.17,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 7
+      },
+      "dbBacklog": {
+        "intentsOpen": 7,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 8
+      },
+      "quota": {
+        "global": 7,
+        "user:1": 7
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527983477841922",
+          "attempt": "1",
+          "fencingToken": 8,
+          "acquiredAt": "2026-12-09 13:03:58.898",
+          "expiresAt": "2026-12-09 13:04:23.898",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 6,
+        "submitted": 7,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 15
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 8
+      },
+      "runningAll": 7,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:04:24.582913+00:00",
+      "elapsedSeconds": 468.26,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 8
+      },
+      "dbBacklog": {
+        "intentsOpen": 8,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 9
+      },
+      "quota": {
+        "global": 8,
+        "user:1": 8
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130527983477841922",
+          "attempt": "1",
+          "fencingToken": 8,
+          "acquiredAt": "2026-12-09 13:03:58.898",
+          "expiresAt": "2026-12-09 13:04:50.166",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 7,
+        "submitted": 7,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 16
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 8
+      },
+      "runningAll": 8,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:04:54.611332+00:00",
+      "elapsedSeconds": 498.29,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 9
+      },
+      "dbBacklog": {
+        "intentsOpen": 8,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 9
+      },
+      "quota": {
+        "global": 8,
+        "user:1": 8
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130528111412502530",
+          "attempt": "1",
+          "fencingToken": 9,
+          "acquiredAt": "2026-12-09 13:04:59.399",
+          "expiresAt": "2026-12-09 13:05:24.399",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 7,
+        "submitted": 8,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 17
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 9
+      },
+      "runningAll": 8,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:05:24.650707+00:00",
+      "elapsedSeconds": 528.33,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 9
+      },
+      "dbBacklog": {
+        "intentsOpen": 9,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 10
+      },
+      "quota": {
+        "global": 9,
+        "user:1": 9
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130528111412502530",
+          "attempt": "1",
+          "fencingToken": 9,
+          "acquiredAt": "2026-12-09 13:04:59.399",
+          "expiresAt": "2026-12-09 13:05:50.431",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 8,
+        "submitted": 8,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 18
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 9
+      },
+      "runningAll": 9,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:05:54.682971+00:00",
+      "elapsedSeconds": 558.36,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 10
+      },
+      "dbBacklog": {
+        "intentsOpen": 10,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 11
+      },
+      "quota": {
+        "global": 9,
+        "user:1": 9
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130528237493280769",
+          "attempt": "1",
+          "fencingToken": 10,
+          "acquiredAt": "2026-12-09 13:05:59.905",
+          "expiresAt": "2026-12-09 13:06:24.905",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 9,
+        "submitted": 8,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 19
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 9
+      },
+      "runningAll": 10,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:06:25.179711+00:00",
+      "elapsedSeconds": 588.86,
+      "phase": "outage",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 10
+      },
+      "dbBacklog": {
+        "intentsOpen": 10,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 11
+      },
+      "quota": {
+        "global": 10,
+        "user:1": 10
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130528237493280769",
+          "attempt": "1",
+          "fencingToken": 10,
+          "acquiredAt": "2026-12-09 13:05:59.905",
+          "expiresAt": "2026-12-09 13:06:50.562",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 9,
+        "submitted": 9,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 20
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 10
+      },
+      "runningAll": 10,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:06:47.629809+00:00",
+      "elapsedSeconds": 611.31,
+      "phase": "outage-end",
+      "linkMode": "sever",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 10
+      },
+      "dbBacklog": {
+        "intentsOpen": 10,
+        "consumptionOpen": 1,
+        "outboxOpen": 0,
+        "total": 11
+      },
+      "quota": {
+        "global": 10,
+        "user:1": 10
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130527027650486274",
+          "attempt": "1",
+          "fencingToken": 1,
+          "acquiredAt": "2026-12-09 12:56:42.738",
+          "expiresAt": "2026-12-09 12:57:11.014",
+          "releasedAt": "",
+          "blockedAt": "2026-12-09 12:57:55.764",
+          "blockedReason": "EXECUTION_UNPROVEN"
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130528237493280769",
+          "attempt": "1",
+          "fencingToken": 10,
+          "acquiredAt": "2026-12-09 13:05:59.905",
+          "expiresAt": "2026-12-09 13:07:15.645",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 9,
+        "submitted": 9,
+        "submitting": 1
+      },
+      "outbox": {
+        "published": 20
+      },
+      "consumption": {
+        "processing": 1,
+        "terminal": 10
+      },
+      "runningAll": 10,
+      "workerState": {
+        "w1": {
+          "dispatchReady": null,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "DOWN",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:06:58.027439+00:00",
+      "elapsedSeconds": 621.7,
+      "phase": "recovery",
+      "linkMode": "forward",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 10
+      },
+      "dbBacklog": {
+        "intentsOpen": 10,
+        "consumptionOpen": 2,
+        "outboxOpen": 0,
+        "total": 12
+      },
+      "quota": {
+        "global": 10,
+        "user:1": 10
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "2130528378354786305",
+          "attempt": "1",
+          "fencingToken": 2,
+          "acquiredAt": "2026-12-09 13:06:57.417",
+          "expiresAt": "2026-12-09 13:07:22.417",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "2130528504292958209",
+          "attempt": "1",
+          "fencingToken": 11,
+          "acquiredAt": "2026-12-09 13:07:00.395",
+          "expiresAt": "2026-12-09 13:07:25.395",
+          "releasedAt": "",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "pending": 8,
+        "submitted": 9,
+        "submitting": 2
+      },
+      "outbox": {
+        "published": 20
+      },
+      "consumption": {
+        "processing": 2,
+        "terminal": 10
+      },
+      "runningAll": 10,
+      "workerState": {
+        "w1": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "UP",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:12:01.886740+00:00",
+      "elapsedSeconds": 925.56,
+      "phase": "drained",
+      "linkMode": "forward",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 0
+      },
+      "dbBacklog": {
+        "intentsOpen": 0,
+        "consumptionOpen": 0,
+        "outboxOpen": 0,
+        "total": 0
+      },
+      "quota": {
+        "global": 0,
+        "user:1": 0
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "",
+          "attempt": "",
+          "fencingToken": 6,
+          "acquiredAt": "2026-12-09 13:10:59.403",
+          "expiresAt": "2026-12-09 13:12:22.954",
+          "releasedAt": "2026-12-09 13:11:59.864",
+          "blockedAt": "",
+          "blockedReason": ""
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "",
+          "attempt": "",
+          "fencingToken": 14,
+          "acquiredAt": "2026-12-09 13:10:01.897",
+          "expiresAt": "2026-12-09 13:11:26.228",
+          "releasedAt": "2026-12-09 13:11:02.360",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "submitted": 19
+      },
+      "outbox": {
+        "published": 20
+      },
+      "consumption": {
+        "terminal": 20
+      },
+      "runningAll": 0,
+      "workerState": {
+        "w1": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "UP",
+        "w2": "UP"
+      }
+    },
+    {
+      "at": "2026-12-09T05:13:06.326793+00:00",
+      "elapsedSeconds": 990.0,
+      "phase": "final",
+      "linkMode": "forward",
+      "queueMessages": {
+        "security-model.m3.dispatch.worker.20261209125513": 0
+      },
+      "dbBacklog": {
+        "intentsOpen": 0,
+        "consumptionOpen": 0,
+        "outboxOpen": 0,
+        "total": 0
+      },
+      "quota": {
+        "global": 0,
+        "user:1": 0
+      },
+      "leases": [
+        {
+          "slotId": "m3-slot-a",
+          "taskId": "",
+          "attempt": "",
+          "fencingToken": 7,
+          "acquiredAt": "2026-12-09 13:12:04.781",
+          "expiresAt": "2026-12-09 13:13:28.120",
+          "releasedAt": "2026-12-09 13:13:05.260",
+          "blockedAt": "",
+          "blockedReason": ""
+        },
+        {
+          "slotId": "m3-slot-b",
+          "taskId": "",
+          "attempt": "",
+          "fencingToken": 14,
+          "acquiredAt": "2026-12-09 13:10:01.897",
+          "expiresAt": "2026-12-09 13:11:26.228",
+          "releasedAt": "2026-12-09 13:11:02.360",
+          "blockedAt": "",
+          "blockedReason": ""
+        }
+      ],
+      "intents": {
+        "abandoned": 1,
+        "submitted": 20
+      },
+      "outbox": {
+        "published": 21
+      },
+      "consumption": {
+        "terminal": 21
+      },
+      "runningAll": 0,
+      "workerState": {
+        "w1": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        },
+        "w2": {
+          "dispatchReady": true,
+          "ownershipOwned": null
+        }
+      },
+      "health": {
+        "w1": "UP",
+        "w2": "UP"
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "at": "2026-12-09T04:56:43.324311+00:00",
+      "elapsedSeconds": 7.0,
+      "event": "victim-running",
+      "pid": 13152,
+      "runId": "8c65220b-8f51-4e11-956f-257ace711b15"
+    },
+    {
+      "at": "2026-12-09T04:56:47.298922+00:00",
+      "elapsedSeconds": 10.98,
+      "event": "link-sever",
+      "word": "sever"
+    },
+    {
+      "at": "2026-12-09T04:56:47.298922+00:00",
+      "elapsedSeconds": 10.98,
+      "event": "link-severed"
+    },
+    {
+      "at": "2026-12-09T04:56:53.534465+00:00",
+      "elapsedSeconds": 17.21,
+      "event": "submit",
+      "label": "m3-06-outage-01-1796792213",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T04:57:27.617975+00:00",
+      "elapsedSeconds": 51.3,
+      "event": "submit",
+      "label": "m3-06-outage-02-1796792247",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T04:57:58.246058+00:00",
+      "elapsedSeconds": 81.92,
+      "event": "submit",
+      "label": "m3-06-outage-03-1796792278",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T04:58:28.364265+00:00",
+      "elapsedSeconds": 112.04,
+      "event": "submit",
+      "label": "m3-06-outage-04-1796792308",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T04:58:58.384828+00:00",
+      "elapsedSeconds": 142.06,
+      "event": "submit",
+      "label": "m3-06-outage-05-1796792338",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T04:59:28.914530+00:00",
+      "elapsedSeconds": 172.59,
+      "event": "submit",
+      "label": "m3-06-outage-06-1796792368",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T04:59:59.050186+00:00",
+      "elapsedSeconds": 202.73,
+      "event": "submit",
+      "label": "m3-06-outage-07-1796792398",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:00:29.304873+00:00",
+      "elapsedSeconds": 232.98,
+      "event": "submit",
+      "label": "m3-06-outage-08-1796792429",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:00:59.783918+00:00",
+      "elapsedSeconds": 263.46,
+      "event": "submit",
+      "label": "m3-06-outage-09-1796792459",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:01:29.866401+00:00",
+      "elapsedSeconds": 293.54,
+      "event": "submit",
+      "label": "m3-06-outage-10-1796792489",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:02:03.437892+00:00",
+      "elapsedSeconds": 327.11,
+      "event": "submit",
+      "label": "m3-06-outage-11-1796792523",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:02:33.440276+00:00",
+      "elapsedSeconds": 357.12,
+      "event": "submit",
+      "label": "m3-06-outage-12-1796792553",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:03:03.554172+00:00",
+      "elapsedSeconds": 387.23,
+      "event": "submit",
+      "label": "m3-06-outage-13-1796792583",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:03:33.561521+00:00",
+      "elapsedSeconds": 417.24,
+      "event": "submit",
+      "label": "m3-06-outage-14-1796792613",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:04:03.630923+00:00",
+      "elapsedSeconds": 447.31,
+      "event": "submit",
+      "label": "m3-06-outage-15-1796792643",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:04:33.627084+00:00",
+      "elapsedSeconds": 477.3,
+      "event": "submit",
+      "label": "m3-06-outage-16-1796792673",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:05:03.714292+00:00",
+      "elapsedSeconds": 507.39,
+      "event": "submit",
+      "label": "m3-06-outage-17-1796792703",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:05:33.725023+00:00",
+      "elapsedSeconds": 537.4,
+      "event": "submit",
+      "label": "m3-06-outage-18-1796792733",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:06:04.216305+00:00",
+      "elapsedSeconds": 567.89,
+      "event": "submit",
+      "label": "m3-06-outage-19-1796792764",
+      "status": 201,
+      "code": null
+    },
+    {
+      "at": "2026-12-09T05:06:34.235920+00:00",
+      "elapsedSeconds": 597.91,
+      "event": "submit",
+      "label": "m3-06-outage-20-1796792794",
+      "status": 400,
+      "code": "TASK_QUOTA_EXCEEDED"
+    },
+    {
+      "at": "2026-12-09T05:06:47.628787+00:00",
+      "elapsedSeconds": 611.31,
+      "event": "cap-pressure",
+      "label": "m3-06-cap-00-1796792807",
+      "status": 400,
+      "code": "TASK_QUOTA_EXCEEDED",
+      "message": "当前运行任务数已达到系统上限 10"
+    },
+    {
+      "at": "2026-12-09T05:06:53.038358+00:00",
+      "elapsedSeconds": 616.72,
+      "event": "link-forward",
+      "word": "forward"
+    },
+    {
+      "at": "2026-12-09T05:12:04.297640+00:00",
+      "elapsedSeconds": 927.97,
+      "event": "drained",
+      "ok": true
+    }
+  ],
+  "limitations": [
+    "桩执行器与虚拟槽：不覆盖真实 GPU 训练进程与显存隔离",
+    "单机双 JVM：不覆盖跨物理机、容器编排或网络分区",
+    "断链由 TCP 代理注入，等价于 MySQL 不可达，不覆盖慢查询/锁等待/半开连接",
+    "队列与配额为单 schema、单用户 user:1",
+    "两条被配额拒绝的任务停在 pending，未启动、不占配额，需人工清理"
+  ],
+  "artifacts": {
+    "doc": "docs/sdd/38-m3-06-acceptance.md",
+    "rawProbeOutput": "tmp/m3-06-acceptance6.json",
+    "workerLogs": "F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261209g\\m3-06-outage/worker-1/worker.log",
+    "probe": "scripts/dev/m3_06_acceptance.py"
+  }
+}

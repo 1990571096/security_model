@@ -231,6 +231,17 @@ public class GpuLeaseService {
         return mapper.findBlocked();
     }
 
+    /**
+     * A row that already carries {@code released_at} owns no execution, so a leftover quarantine
+     * marker on it must not keep the dispatch gate closed or the slot unusable.
+     */
+    public int clearReleasedBlock(String slotId) {
+        if (!StringUtils.hasText(slotId)) {
+            return 0;
+        }
+        return mapper.unblockReleased(slotId);
+    }
+
     public List<GpuLease> findActive() {
         return mapper.findActive(LocalDateTime.now());
     }
