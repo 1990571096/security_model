@@ -3,6 +3,8 @@ package com.securitymodel.application.task;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.securitymodel.domain.algorithm.Algorithm;
+import com.securitymodel.domain.algorithm.VabAlgorithm;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -12,10 +14,11 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class LddConfigurationPolicyTest {
+class VabConfigurationPolicyTest {
 
     private static final String VALID_CONFIG = """
             {"dataset":"cifar10","trigger_type":"SIG","trigger_label":0,
@@ -25,12 +28,35 @@ class LddConfigurationPolicyTest {
             """;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final LddConfigurationPolicy policy = new LddConfigurationPolicy(objectMapper);
+    private final VabConfigurationPolicy policy = new VabConfigurationPolicy(objectMapper);
+
+    @Test
+    void distinguishesRegisteredAlgorithmsAndTheirConfigurationContracts() {
+        Algorithm algorithm = new Algorithm();
+        algorithm.setDefenseStage("pre");
+        algorithm.setEnabled(true);
+        algorithm.setImplementationPath("vab://pre-defense/ct");
+        assertFalse(algorithm.isRunnable());
+        algorithm.setImplementationPath("vab://pre-defense/meta-sift");
+        assertTrue(algorithm.isRunnable());
+        String common = """
+                {"dataset":"cifar10","trigger_type":"SIG","trigger_label":0,
+                 "poisoned_mode":"all2one","poisoned_portion":0.1,"batch_size":128,"seed":123}
+                """;
+        ObjectNode meta = policy.normalizeAndValidate(VabAlgorithm.META_SIFT, common, null,
+                "{\"num_sifter\":5,\"res_epochs\":1,\"warmup_epochs\":1}", "cifar100");
+        assertEquals("cifar100", meta.path("dataset").asText());
+        assertEquals("PARAMETER_UNKNOWN", assertThrows(TaskCommandException.class,
+                () -> policy.normalizeAndValidate(VabAlgorithm.META_SIFT, common, null,
+                        "{\"tuning_epochs\":10}", null)).getCode());
+        assertEquals(10, policy.normalizeAndValidate(VabAlgorithm.ABL, common, null,
+                "{\"tuning_epochs\":10}", null).path("tuning_epochs").asInt());
+    }
 
     @Test
     void acceptsEveryDatasetAndTriggerDeclaredByTheSeedSchema() throws Exception {
-        for (String dataset : LddConfigurationPolicy.SUPPORTED_DATASETS) {
-            for (String trigger : LddConfigurationPolicy.SUPPORTED_TRIGGER_TYPES) {
+        for (String dataset : VabConfigurationPolicy.SUPPORTED_DATASETS) {
+            for (String trigger : VabConfigurationPolicy.SUPPORTED_TRIGGER_TYPES) {
                 ObjectNode config = validConfig();
                 config.put("dataset", dataset);
                 config.put("trigger_type", trigger);
@@ -97,9 +123,9 @@ class LddConfigurationPolicyTest {
     @Test
     void supportedSetsMatchSeedSchemaOptions() throws Exception {
         JsonNode schema = seedConfigSchema();
-        assertEquals(LddConfigurationPolicy.SUPPORTED_DATASETS,
+        assertEquals(VabConfigurationPolicy.SUPPORTED_DATASETS,
                 textSet(schema.path("dataset").path("options")));
-        assertEquals(LddConfigurationPolicy.SUPPORTED_TRIGGER_TYPES,
+        assertEquals(VabConfigurationPolicy.SUPPORTED_TRIGGER_TYPES,
                 textSet(schema.path("trigger_type").path("options")));
     }
 

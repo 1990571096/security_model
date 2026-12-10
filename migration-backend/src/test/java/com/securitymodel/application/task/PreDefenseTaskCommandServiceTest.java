@@ -66,7 +66,7 @@ class PreDefenseTaskCommandServiceTest {
                 taskMapper,
                 resourceQueryService,
                 defenseTaskExecutor,
-                new LddConfigurationPolicy(objectMapper),
+                new VabConfigurationPolicy(objectMapper),
                 quotaPolicy,
                 gpuLeaseService,
                 fingerprintService,

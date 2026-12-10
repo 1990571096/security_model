@@ -3,6 +3,7 @@ package com.securitymodel.domain.algorithm;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -49,4 +50,10 @@ public class Algorithm {
 
     @TableField("update_time")
     private LocalDateTime updateTime;
+
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    public boolean isRunnable() {
+        return Boolean.TRUE.equals(enabled) && "pre".equals(defenseStage)
+                && VabAlgorithm.fromPath(implementationPath).isPresent();
+    }
 }

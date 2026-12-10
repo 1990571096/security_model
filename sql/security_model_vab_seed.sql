@@ -1,4 +1,4 @@
--- LDD real training-pre-defense algorithm registration.
+-- VaB training-pre-defense algorithm registration.
 -- Run after sql/eladmin.sql and sql/security_model_mvp_seed.sql.
 --
 -- This seed is ADDITIVE ONLY. It inserts missing rows and never updates a row that
@@ -14,8 +14,8 @@
 -- SECURITY_MODEL_VAB_DATASET_ROOT, verifies the CIFAR-10 files, and sets
 -- @vab_register_cifar100 to 1 when the optional CIFAR-100 files also pass.
 --
--- When @vab_dataset_root is NULL or empty the dataset rows are skipped, while the LDD
--- algorithm and its default hyper-parameter template are still registered. A newly
+-- When @vab_dataset_root is NULL or empty the dataset rows are skipped, while the
+-- algorithms and the LDD default template are still registered. A newly
 -- registered dataset is always 'pending': the caller's directory check is not a sample
 -- parse, so sample_count/feature_count/class_count stay NULL. An administrator promotes
 -- it through the existing POST /api/dataset/{id}/validate endpoint. Until that succeeds
@@ -101,3 +101,37 @@ WHERE a.`implementation_path` = 'vab://pre-defense/ldd'
 -- Older VS registrations are intentionally left untouched. This seed no longer disables
 -- them: that was an initialization side effect on existing rows. Historical records keep
 -- their algorithm rows, and an explicit migration/reset owns any enabled-state change.
+
+SET @vab_pre_common = '{"dataset":"cifar10","trigger_type":"SIG","trigger_label":0,"poisoned_mode":"all2one","poisoned_portion":0.1,"batch_size":128,"seed":123}';
+SET @vab_pre_schema = '{"dataset":{"type":"select","options":["cifar10","cifar100","gtsrb"],"default":"cifar10"},"trigger_type":{"type":"select","options":["SIG","WaNet","badnet","blended","CL"],"default":"SIG"},"trigger_label":{"type":"int","min":0,"max":99,"default":0},"poisoned_mode":{"type":"select","options":["all2one","all2all"],"default":"all2one"},"poisoned_portion":{"type":"float","min":0.01,"max":0.6,"default":0.1},"batch_size":{"type":"int","min":16,"max":512,"default":128},"seed":{"type":"int","min":0,"max":999999,"default":123}}';
+
+INSERT INTO `sys_algorithm` (
+  `algorithm_name`, `description`, `enabled`, `algorithm_type`, `defense_stage`,
+  `algorithm_category`, `implementation_path`, `default_config`, `config_schema`,
+  `create_by`, `update_by`, `create_time`, `update_time`
+)
+SELECT
+  CONCAT(spec.display_name, ' (VaB)'),
+  CONCAT(spec.display_name, ' training-pre-defense baseline from the external VaB runtime.'),
+  b'1', 'data_cleaning', 'pre', 'deep_learning',
+  CONCAT('vab://pre-defense/', spec.slug),
+  JSON_MERGE_PATCH(@vab_pre_common, IF(spec.epochs IS NULL,
+    '{"num_sifter":5,"res_epochs":1,"warmup_epochs":1}', JSON_OBJECT('tuning_epochs', spec.epochs))),
+  JSON_MERGE_PATCH(@vab_pre_schema, IF(spec.epochs IS NULL,
+    '{"num_sifter":{"type":"int","min":1,"max":10,"default":5},"res_epochs":{"type":"int","min":1,"max":200,"default":1},"warmup_epochs":{"type":"int","min":1,"max":200,"default":1}}',
+    JSON_OBJECT('tuning_epochs', JSON_OBJECT('type', 'int', 'min', 1, 'max', 200, 'default', spec.epochs)))),
+  'system', 'system', NOW(), NOW()
+FROM (
+  SELECT 'abl' AS slug, 'ABL' AS display_name, 10 AS epochs
+  UNION ALL SELECT 'dcm', 'DCM', 10
+  UNION ALL SELECT 'mi-dcm', 'MI-DCM', 5
+  UNION ALL SELECT 'meta-sift', 'Meta-Sift', NULL
+  UNION ALL SELECT 'spectral-signature', 'Spectral Signature', 10
+  UNION ALL SELECT 'spectre', 'SPECTRE', 10
+  UNION ALL SELECT 'telltale', 'Telltale', 20
+) AS spec
+WHERE NOT EXISTS (
+  SELECT 1 FROM `sys_algorithm` a
+  WHERE a.`implementation_path` = CONCAT('vab://pre-defense/', spec.slug)
+     OR a.`algorithm_name` = CONCAT(spec.display_name, ' (VaB)')
+);

@@ -2,8 +2,9 @@ package com.securitymodel.application.resource;
 
 import com.securitymodel.application.audit.CurrentUserService;
 import com.securitymodel.application.audit.OperationAuditService;
-import com.securitymodel.application.task.LddConfigurationPolicy;
+import com.securitymodel.application.task.VabConfigurationPolicy;
 import com.securitymodel.domain.hyper.Hyper;
+import com.securitymodel.domain.algorithm.VabAlgorithm;
 import com.securitymodel.infrastructure.cache.ResourceCatalogCache;
 import com.securitymodel.infrastructure.persistence.mapper.AlgorithmMapper;
 import com.securitymodel.infrastructure.persistence.mapper.HyperMapper;
@@ -19,13 +20,13 @@ import java.time.LocalDateTime;
 public class HyperTemplateCommandService {
     private final HyperMapper templates;
     private final AlgorithmMapper algorithms;
-    private final LddConfigurationPolicy policy;
+    private final VabConfigurationPolicy policy;
     private final CurrentUserService currentUser;
     private final OperationAuditService audit;
     private final ResourceCatalogCache cache;
 
     public HyperTemplateCommandService(HyperMapper templates, AlgorithmMapper algorithms,
-                                       LddConfigurationPolicy policy, CurrentUserService currentUser,
+                                       VabConfigurationPolicy policy, CurrentUserService currentUser,
                                        OperationAuditService audit, ResourceCatalogCache cache) {
         this.templates = templates;
         this.algorithms = algorithms;
@@ -48,8 +49,9 @@ public class HyperTemplateCommandService {
         }
         String config = policy.normalizeObject(input.parameterConfig(), "超参数模板配置");
         var algorithm = algorithms.selectById(template.getAlgorithmId());
-        if (algorithm != null && "vab://pre-defense/ldd".equals(algorithm.getImplementationPath())) {
-            policy.mergeAndValidate(algorithm.getDefaultConfig(), config, null);
+        if (algorithm != null) {
+            VabAlgorithm.fromPath(algorithm.getImplementationPath()).ifPresent(implementation ->
+                    policy.normalizeAndValidate(implementation, algorithm.getDefaultConfig(), config, null, null));
         }
         template.setTemplateName(input.templateName().trim());
         template.setDescription(input.description() == null ? "" : input.description().trim());

@@ -131,14 +131,14 @@
       </div>
       <div class="access-panel">
         <div class="access-main">
-          <div class="access-icon">LDD</div>
+          <div class="access-icon">VaB</div>
           <div>
             <div class="access-title"><strong>训练前数据清洗</strong><el-tag type="success" size="small">执行器已接入</el-tag></div>
-            <p>LDD (VaB) · <code>vab://pre-defense/ldd</code></p>
+            <p>VaB · 训练前防御</p>
           </div>
         </div>
         <div class="access-metrics">
-          <div><span>可执行算法</span><strong>{{ runnableAlgorithmCount }}</strong><small>训练前 LDD</small></div>
+          <div><span>可执行算法</span><strong>{{ runnableAlgorithmCount }}</strong><small>训练前防御</small></div>
           <div><span>训练前登记</span><strong>{{ preAlgorithmCount }}</strong><small>含仅目录展示</small></div>
           <div><span>仅目录展示</span><strong>{{ directoryOnlyCount }}</strong><small>训练中 / 训练后</small></div>
         </div>
@@ -282,13 +282,12 @@ const executorStateTagType = computed(() => {
   return executor.value.saturated ? 'warning' : 'success'
 })
 const algorithmsLoaded = computed(() => algorithms.value.length > 0)
-const runnableAlgorithms = computed(() => algorithms.value.filter(item =>
-  item.enabled === true && item.defenseStage === 'pre' && item.implementationPath === 'vab://pre-defense/ldd'))
+const runnableAlgorithms = computed(() => algorithms.value.filter(item => item.runnable === true))
 const runnableAlgorithmCount = computed(() => algorithmsLoaded.value ? runnableAlgorithms.value.length : '—')
 const preAlgorithmCount = computed(() => algorithmsLoaded.value
   ? algorithms.value.filter(item => item.defenseStage === 'pre').length : '—')
 const directoryOnlyCount = computed(() => algorithmsLoaded.value
-  ? algorithms.value.filter(item => !(item.enabled === true && item.defenseStage === 'pre' && item.implementationPath === 'vab://pre-defense/ldd')).length
+  ? algorithms.value.filter(item => !item.runnable).length
   : '—')
 
 const dispatchModeLabel = computed(() => {

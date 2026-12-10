@@ -57,9 +57,12 @@ public class ValidateLddParametersTool implements AssistantTool {
 
             commandService.validateDraft(command);
             TaskExecutionPlan plan = commandService.plan(command);
+            JsonNode preview = plan.preview();
+            if (!"vab://pre-defense/ldd".equals(preview.path("algorithm").path("implementationPath").asText())) {
+                return invalid(arguments, "NOT_LDD_ALGORITHM", "该工具仅校验 LDD 算法参数");
+            }
 
             ObjectNode data = baseData(command, true, "PARAMETERS_VALID", "参数校验通过");
-            JsonNode preview = plan.preview();
             data.put("configFingerprint", preview.path("configFingerprint").asText());
             if (preview.has("dataset")) {
                 data.set("dataset", preview.get("dataset").deepCopy());

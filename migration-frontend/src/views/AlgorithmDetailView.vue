@@ -51,13 +51,13 @@
             <el-card shadow="never">
               <template #header><strong>接入状态</strong></template>
               <div class="scene-list">
-                <div><span>本平台执行</span><strong>{{ isRunnable ? '已接入 VaB LDD 真实执行' : '未接入真实执行' }}</strong></div>
+                <div><span>本平台执行</span><strong>{{ isRunnable ? '已接入 VaB 执行' : '未接入真实执行' }}</strong></div>
                 <div><span>结果形态</span><strong>{{ isRunnable ? '清洗结果 JSON + 产物目录' : '仅算法元数据' }}</strong></div>
                 <div><span>清洗指标</span><strong>{{ isRunnable ? '见任务报告' : '未接入' }}</strong></div>
                 <div><span>展示口径</span><strong>{{ isRunnable ? '真实运行' : '展示占位' }}</strong></div>
               </div>
               <el-alert
-                :title="isRunnable ? '该算法可创建训练前 LDD 清洗任务，结果写入任务报告。' : '该算法当前只做目录登记与展示，不会创建真实任务，也不产生实验指标。'"
+                :title="isRunnable ? '该算法可创建训练前清洗任务，结果写入任务报告。' : '该算法当前只做目录登记与展示，不会创建真实任务，也不产生实验指标。'"
                 :type="isRunnable ? 'success' : 'warning'" :closable="false" show-icon />
             </el-card>
           </section>
@@ -139,7 +139,7 @@
               <div><span>配置版本</span><strong>{{ formatDateTime(algorithm.updateTime) }}</strong></div>
             </div>
             <el-alert
-              :title="isRunnable ? 'LDD 参数由服务端 schema 与参数策略共同校验，非法配置不会进入任务。' : '该算法仅登记目录；配置保存后供后续真实执行接入复用。'"
+              :title="isRunnable ? '算法参数由服务端校验，非法配置不会进入任务。' : '该算法仅登记目录；配置保存后供后续真实执行接入复用。'"
               :type="isRunnable ? 'success' : 'info'" :closable="false" show-icon />
           </el-card>
         </el-tab-pane>
@@ -241,8 +241,7 @@ const TYPE_LABELS = {
 const stageLabel = computed(() => STAGE_LABELS[algorithm.value?.defenseStage] || '未标注阶段')
 const typeLabel = computed(() => TYPE_LABELS[algorithm.value?.algorithmType] || algorithm.value?.algorithmType || '未标注类型')
 const shortName = computed(() => (algorithm.value?.algorithmName || 'NA').slice(0, 3).toUpperCase())
-const isRunnable = computed(() => algorithm.value?.enabled && algorithm.value.defenseStage === 'pre'
-  && algorithm.value.implementationPath === 'vab://pre-defense/ldd')
+const isRunnable = computed(() => algorithm.value?.runnable === true)
 
 const metricCards = computed(() => [
   { label: '干净准确率', value: '未采集', note: '需要模型评估链路', className: '' },

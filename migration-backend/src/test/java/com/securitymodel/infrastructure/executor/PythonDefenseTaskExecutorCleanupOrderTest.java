@@ -29,7 +29,7 @@ import static org.mockito.Mockito.when;
  * The accepted marker is the consumer barrier. It must be cleared only after the process
  * tree, artifact and GPU-slot decisions complete; a cleanup exception must keep it set.
  */
-class PythonLddTaskExecutorCleanupOrderTest {
+class PythonDefenseTaskExecutorCleanupOrderTest {
 
     @TempDir
     Path tempDir;
@@ -42,10 +42,10 @@ class PythonLddTaskExecutorCleanupOrderTest {
     private final ExecutorProcessGuard processGuard = mock(ExecutorProcessGuard.class);
     private final TaskRuntimeMetrics metrics = mock(TaskRuntimeMetrics.class);
 
-    private final PythonLddTaskExecutor executor = new PythonLddTaskExecutor(
+    private final PythonDefenseTaskExecutor executor = new PythonDefenseTaskExecutor(
             taskMapper, new ObjectMapper(), fingerprints, gpuLeases, artifacts, registry,
             processGuard, metrics, "python", "", 30);
-    private final PythonLddTaskExecutor configured = new PythonLddTaskExecutor(
+    private final PythonDefenseTaskExecutor configured = new PythonDefenseTaskExecutor(
             taskMapper, new ObjectMapper(), fingerprints, gpuLeases, artifacts, registry,
             processGuard, metrics, "python", "stub-ldd.py", 30);
 
