@@ -48,6 +48,7 @@ class PreDefenseTaskCommandServiceTest {
     private final SchedulingReadinessGate readinessGate = new SchedulingReadinessGate();
     private final TaskDispatchIntentService intentService = mock(TaskDispatchIntentService.class);
     private final TaskDispatchCoordinator dispatchCoordinator = mock(TaskDispatchCoordinator.class);
+    private final TaskOutboxService outboxService = mock(TaskOutboxService.class);
     private PreDefenseTaskCommandService commandService;
 
     @BeforeEach
@@ -76,10 +77,14 @@ class PreDefenseTaskCommandServiceTest {
                 taskAccessGuard,
                 readinessGate,
                 intentService,
-                dispatchCoordinator);
+                dispatchCoordinator,
+                new TaskCancellationDispatcher(),
+                new DispatchRuntimePolicy("db", "api"),
+                outboxService);
         readinessGate.markReady();
 
         when(taskMapper.selectList(any())).thenReturn(List.of());
+        when(taskMapper.updateExecutionSnapshotForRun(any(), any(), any(), any())).thenReturn(1);
         when(resourceQueryService.findDataset(1L)).thenReturn(dataset());
         when(resourceQueryService.findAlgorithm(2L)).thenReturn(algorithm());
         when(resourceQueryService.findDatasetAuthoritative(1L)).thenReturn(dataset());

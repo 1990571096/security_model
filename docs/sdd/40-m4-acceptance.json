@@ -1,0 +1,322 @@
+{
+  "checkId": "M4-acceptance",
+  "date": "2026-12-10",
+  "status": "signed-off",
+  "outcome": "passed",
+  "signedOffAt": "2026-12-10",
+  "baseline": {
+    "shortSha": "c6c0939",
+    "head": "c6c09392fc0bd38e36b58efd0cba9194cdabd6b2",
+    "branch": "feature/m3-dual-worker",
+    "role": "毕业设计平台工程基线（M1–M4 开发与验收收口）",
+    "ciRun": 48266731276,
+    "ciReused": true
+  },
+  "candidate": {
+    "branch": "feature/m3-dual-worker",
+    "head": "c6c09392fc0bd38e36b58efd0cba9194cdabd6b2",
+    "shortSha": "c6c0939",
+    "ciRun": 48266731276,
+    "ciJobs": [
+      "backend",
+      "python",
+      "frontend",
+      "init-scripts",
+      "deployment-scripts"
+    ],
+    "ciResult": "success",
+    "sourceChangedThisRound": false
+  },
+  "signOffScope": {
+    "included": [
+      "单机多实例拓扑（双 API + 双 Worker + LB）",
+      "虚拟槽与槽位互斥、更高 fencing_token 重新取得",
+      "Outbox + Relay + 独立 Worker 的派发与手动 ACK",
+      "跨实例幂等与同键重放",
+      "共享产物跨 API 读取与 attempt 级排他发布",
+      "故障恢复（Worker 失联、槽位恢复、API 故障切换、Outbox 发布确认异常）",
+      "备份还原（DB 逻辑恢复、共享产物两跳恢复、产物根改写）",
+      "在途记录处置与同 attempt 账本补派",
+      "配置回退（Rabbit 单 Worker → 显式 db/api）"
+    ],
+    "excluded": [
+      "跨物理机高可用与多机存储语义（独立验证）",
+      "真实 GPU 多实例与真实训练时长（独立验证）",
+      "算法效果对比与论文实验结论（独立验证）",
+      "M4-04 人工口述彩排（留到答辩准备阶段，不阻断工程签收）"
+    ],
+    "executor": "协议桩 m3_01_stub.py"
+  },
+  "review": {
+    "verdict": "passed",
+    "reviewedAt": "2026-12-10",
+    "p1Closed": true,
+    "p1": "同一执行轮次、消息丢失 → 同 messageId 补派 → 原 attempt 执行成功",
+    "confirmedFacts": [
+      "原 messageId 补派（同一 businessMessageId，publish_attempts 1→2）",
+      "条件更新带 task_id/run_id/attempt 约束，row_count()=1",
+      "runId 不变、attempt 保持 1",
+      "Python 仅启动 1 次（pid 12232）",
+      "任务 success、progress=100",
+      "该 messageId 账本仅 1 条 terminal/success"
+    ],
+    "sourceChanged": false,
+    "ciRerun": false,
+    "blockingItems": []
+  },
+  "evidenceArchive": {
+    "path": "docs/sdd/evidence/m4-20261210",
+    "manifest": "docs/sdd/evidence/m4-20261210/manifest.json",
+    "files": 18,
+    "sanitized": true,
+    "sourceRoot": "tmp/m4-final-20261210",
+    "keyFiles": [
+      "republish-strict.json",
+      "snapshots/strict-before-republish.json",
+      "snapshots/strict-after-republish.json",
+      "strict-cleanup.json",
+      "drain-before-rollback.json",
+      "db-rollback-verify.json",
+      "artifact-restore-summary.json",
+      "api-read-before-remap.json",
+      "api-read-after-remap.json",
+      "walkthrough-timing.json",
+      "outbox-anomaly.json",
+      "topology.json"
+    ],
+    "notArchived": [
+      "tmp/m4-final-20261210/restore-artifacts/m3-schema-backup.sql (788,833 B)",
+      "tmp/m4-final-20261210/secrets.json、jwt-secret.txt",
+      "各实例进程日志 api.log / worker.log / *.err.log / load-balancer.jsonl",
+      "state-*.json、shared-artifacts/、executor/ 产物副本",
+      "tmp/m4-final-20261210/scripts/* 探针脚本"
+    ]
+  },
+  "items": {
+    "M4-01": {
+      "result": "pass",
+      "mode": "reused-evidence",
+      "taskId": "2130600190392467458",
+      "transition": "pending->success",
+      "portsReleased": [
+        31110,
+        31111,
+        31112,
+        31113,
+        31114
+      ],
+      "evidence": [
+        "tmp/m4-clean-c6c0939",
+        "tmp/m4-default-stack-2026120910"
+      ]
+    },
+    "M4-02": {
+      "result": "pass",
+      "databaseRestore": {
+        "backup": "tmp/m4-backup-fixture-20261209.sql",
+        "backupBytes": 757937,
+        "backupSha256Prefix": "22D819",
+        "restoreSchema": "security_model_r4_m4restore_if_20261210",
+        "restoreSeconds": 2.678,
+        "tables": 52,
+        "rowsBefore": {
+          "tasks": 4,
+          "outboxPublished": 1,
+          "intentPending": 1,
+          "exportRunning": 1,
+          "activeLeases": 0
+        }
+      },
+      "artifactRestore": {
+        "source": "tmp/m4-m3-stack-2026120910/shared-artifacts",
+        "backup": "tmp/m4-final-20261210/restore-artifacts/backup",
+        "restored": "tmp/m4-final-20261210/restore-artifacts/restored",
+        "files": 8,
+        "bytes": 324,
+        "sameFileSet": true,
+        "sameBytes": true,
+        "allSha256Match": true,
+        "artifactReadSchema": "security_model_r4_m4restore_art_20261210",
+        "artifactReadRestoreSeconds": 2.393,
+        "remappedRows": 2
+      },
+      "businessRead": {
+        "reportStatus": 200,
+        "previewStatus": 200,
+        "previewBytes": 70,
+        "previewSha256": "497790947d4666760ce38f3c00e852c71fdb66cae849bae8e9ede352719e1581",
+        "crossUserReport": 403,
+        "crossUserPreview": 403
+      },
+      "inFlightDispositions": [
+        {
+          "record": "published-outbox",
+          "before": "published/publish_attempts=1",
+          "after": "published (not republished)",
+          "duplicateExecution": false
+        },
+        {
+          "record": "dangling-intent",
+          "before": "pending",
+          "after": "abandoned/DISPATCH_TASK_NOT_RUNNING",
+          "at": "2026-12-10 09:56:08",
+          "duplicateExecution": false
+        },
+        {
+          "record": "running-export",
+          "before": "running/progress=30",
+          "after": "failed/EXPORT_INTERRUPTED",
+          "at": "2026-12-10 09:48:40",
+          "duplicateExecution": false
+        }
+      ],
+      "lostMessageReconciliation": {
+        "scheme": "ledger-reconciliation-with-same-messageId-republish",
+        "sameAttemptVerified": true,
+        "verifiedAt": "2026-12-10",
+        "taskId": "2130843424855232514",
+        "runId": "a78ab351-226c-4c9e-8852-2baba01949c0",
+        "attempt": 1,
+        "messageId": "c7a6b0fb-fb58-4aaa-bca9-8a2110389890",
+        "fingerprintWorkspace": "m4-restore-local/security_model_r4_m4restore_if_20261210",
+        "preconditions": {
+          "taskStatusRunning": true,
+          "intentRowsForRunAttempt": 1,
+          "outboxRowsForRunAttempt": 1,
+          "outboxStatus": "published",
+          "publishAttemptsBefore": 1,
+          "ledgerRowsForMessage": 0,
+          "queueReadyAfterLoss": 0
+        },
+        "updateConstraint": "outbox_id AND task_id AND run_id AND attempt AND status='published'",
+        "affectedRows": 1,
+        "originalPublishConfirmedAt": "2026-12-10 09:53:58.944",
+        "republishedAt": "2026-12-10 09:55:17.729",
+        "publishAttemptsAfter": 2,
+        "pythonStarts": 1,
+        "pythonWindow": {
+          "start": "2026-12-10T01:55:17.847356+00:00",
+          "end": "2026-12-10T01:55:20.856302+00:00",
+          "pid": 12232
+        },
+        "finalStatus": "success",
+        "runIdUnchanged": true,
+        "attemptUnchanged": true,
+        "ledgerRows": 1,
+        "ledgerOutcome": "terminal/success/TASK_SUCCESS",
+        "duplicateExecution": false,
+        "assertionsPassed": true,
+        "evidence": "tmp/m4-final-20261210/restore-inflight/republish-strict.json"
+      },
+      "historySuperseded": {
+        "note": "2026-12-10 上午的一次演练因 API 与 Worker 的 fingerprint-workspace 不一致，首次重投被 DISPATCH_SNAPSHOT_CHANGED 拒绝，靠用户显式重试到 attempt=3 才成功；该轮不构成同轮次补派证据，结论以 lostMessageReconciliation 为准。",
+        "taskId": "2130829241581334530",
+        "finalAttempt": 3
+      },
+      "configRollback": {
+        "drainCheck": "pass",
+        "drainEvidence": "tmp/m4-final-20261210/restore-artifacts/drain-before-rollback.json",
+        "brokerStopped": true,
+        "modeAfter": "db",
+        "roleAfter": "api",
+        "workerConsumerStarted": false,
+        "workerOwned": false,
+        "historyReportStatus": 200,
+        "historyPreviewStatus": 200,
+        "newTaskId": "2130831213969571841",
+        "newTaskTransition": "pending->success",
+        "newTaskAttempt": 1,
+        "portsReleased": [
+          31381,
+          31382,
+          5673,
+          15672
+        ]
+      }
+    },
+    "M4-03": {
+      "result": "pass",
+      "mode": "reused-evidence",
+      "backendUnitTests": 426,
+      "integrationTests": "150/150",
+      "pythonTests": "12/12",
+      "frontendBuild": "vite production build ok",
+      "deploymentScripts": "regression ok",
+      "gitDiffCheck": "pass (CRLF warnings only)"
+    },
+    "M4-04": {
+      "result": "pass-engineering-walkthrough",
+      "timedWalkthroughSeconds": 28.43,
+      "steps": 6,
+      "coverage": [
+        "idempotent-create",
+        "idempotent-start",
+        "outbox-ledger-view",
+        "api-failover",
+        "dual-slot-concurrency"
+      ],
+      "outboxPublishAnomaly": {
+        "taskId": "2130834695518769153",
+        "failedPublishes": [
+          {
+            "at": "2026-12-10T09:19:23.944",
+            "attempt": 1,
+            "delayMs": 5000
+          },
+          {
+            "at": "2026-12-10T09:19:30.006",
+            "attempt": 2,
+            "delayMs": 30000
+          }
+        ],
+        "publishedAt": "2026-12-10 09:20:00.426",
+        "publishAttempts": 3,
+        "finalStatus": "success",
+        "pythonStarts": 1,
+        "ledgerRows": 1
+      },
+      "workerOutageReuse": "docs/sdd/38-m3-06-acceptance.md (34/34, passed=true)",
+      "manualNarrationRehearsal": "pending-confirmation"
+    }
+  },
+  "targetedRerun": {
+    "date": "2026-12-10",
+    "scope": "M4-02 same-attempt ledger republish only",
+    "sourceChanged": false,
+    "ciReused": "48266731276",
+    "result": "passed",
+    "evidence": "tmp/m4-final-20261210/restore-inflight/republish-strict.json"
+  },
+  "residualRisks": [
+    "no operator-grade republish endpoint; published-unconsumed requires ledger reconciliation plus DB-level republish",
+    "API and Worker must share fingerprint-workspace or consume is rejected with DISPATCH_SNAPSHOT_CHANGED",
+    "restore runbook must rewrite cleaning_result artifact roots to the restored directory",
+    "Start-SecurityModelM3.ps1 needs explicit -PythonExecutable when Get-Command python returns an empty Source (WindowsApps alias)",
+    "all drills use the protocol stub executor and single-host topology"
+  ],
+  "cleanup": {
+    "schemasRetained": [
+      "security_model_r4_m4restore_if_20261210",
+      "security_model_r4_m4restore_art_20261210",
+      "security_model_r4_m4demo_20261210"
+    ],
+    "sourceEvidenceUntouched": true,
+    "userDatabaseTouched": false,
+    "listeningPortsAfterStop": [],
+    "residualJavaProcesses": 0,
+    "brokerNode": "r4test@localhost stopped",
+    "tagCreated": false,
+    "commit": {
+      "branch": "feature/m3-dual-worker",
+      "subject": "docs(m4): record M4 sign-off baseline c6c0939",
+      "sourceDirsUnchanged": [
+        "migration-backend",
+        "frontend",
+        "algorithm-runtime",
+        "scripts",
+        "sql"
+      ],
+      "tagCreated": false
+    }
+  }
+}

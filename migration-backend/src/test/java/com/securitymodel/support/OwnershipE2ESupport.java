@@ -111,6 +111,7 @@ public final class OwnershipE2ESupport {
             createExportTable(statement);
             createAuditTable(statement);
             createLeaseTable(statement);
+            createM2Tables(statement);
             seedUsers(statement);
             seedTasks(statement);
             seedExport(statement);
@@ -183,6 +184,10 @@ public final class OwnershipE2ESupport {
                   metadata_path VARCHAR(512) NULL,
                   error_code VARCHAR(64) NULL,
                   failure_reason VARCHAR(512) NULL,
+                  owner_instance_id VARCHAR(128) NULL,
+                  claim_token CHAR(36) NULL,
+                  lease_until DATETIME(3) NULL,
+                  zip_sha256 CHAR(64) NULL,
                   start_time DATETIME NULL,
                   end_time DATETIME NULL,
                   create_by VARCHAR(255) NULL,
@@ -232,6 +237,50 @@ public final class OwnershipE2ESupport {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                 """);
         statement.execute("INSERT IGNORE INTO sys_gpu_lease (slot_id, fencing_token) VALUES ('default-gpu-0', 0)");
+    }
+
+    private static void createM2Tables(Statement statement) throws Exception {
+        statement.execute("""
+                CREATE TABLE `sys_task_quota_capacity` (
+                  scope_key VARCHAR(64) NOT NULL,
+                  reserved_count INT NOT NULL DEFAULT 0,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (scope_key)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
+        statement.execute("""
+                CREATE TABLE `sys_task_quota_reservation` (
+                  reservation_id BIGINT NOT NULL AUTO_INCREMENT,
+                  task_id BIGINT NOT NULL,
+                  run_id VARCHAR(64) NOT NULL,
+                  attempt INT NOT NULL,
+                  owner_user_id BIGINT NULL,
+                  status VARCHAR(16) NOT NULL DEFAULT 'reserved',
+                  release_reason VARCHAR(64) NULL,
+                  created_at DATETIME NOT NULL,
+                  released_at DATETIME NULL,
+                  PRIMARY KEY (reservation_id),
+                  UNIQUE KEY uk_task_quota_run (task_id, run_id, attempt),
+                  KEY idx_task_quota_status (status, created_at),
+                  KEY idx_task_quota_owner (owner_user_id, status)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
+        statement.execute("""
+                CREATE TABLE `sys_dispatch_relay_lease` (
+                  lease_id TINYINT NOT NULL,
+                  holder_id VARCHAR(128) NULL,
+                  generation BIGINT NOT NULL DEFAULT 0,
+                  lease_until DATETIME NULL,
+                  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    ON UPDATE CURRENT_TIMESTAMP,
+                  PRIMARY KEY (lease_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
+        statement.execute("""
+                INSERT INTO sys_dispatch_relay_lease (lease_id, holder_id, generation, lease_until)
+                VALUES (1, NULL, 0, NULL)
+                """);
     }
 
     private static void seedUsers(Statement statement) throws Exception {

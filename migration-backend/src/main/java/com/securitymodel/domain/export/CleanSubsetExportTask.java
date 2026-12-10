@@ -27,6 +27,14 @@ public class CleanSubsetExportTask {
     private String errorCode;
     @TableField("failure_reason")
     private String failureReason;
+    @TableField("owner_instance_id")
+    private String ownerInstanceId;
+    @TableField("claim_token")
+    private String claimToken;
+    @TableField("lease_until")
+    private LocalDateTime leaseUntil;
+    @TableField("zip_sha256")
+    private String zipSha256;
     @TableField("start_time")
     private LocalDateTime startTime;
     @TableField("end_time")

@@ -1,0 +1,98 @@
+{
+  "schema": "security_model_r4_m4restore_art_20261210",
+  "dbHost": "127.0.0.1",
+  "dbPort": 3306,
+  "dbUser": "<redacted>",
+  "vhost": "security_model_r4_m4restore_final_20261210",
+  "node": "r4test@localhost",
+  "amqpHost": "127.0.0.1",
+  "amqpPort": 5673,
+  "statePath": "<repo>/tmp\\m4-final-20261210\\restore-artifacts\\api\\state.json",
+  "brokerChecked": true,
+  "queueTarget": {
+    "vhost": "security_model_r4_m4restore_final_20261210",
+    "node": "r4test@localhost",
+    "amqpHost": "127.0.0.1",
+    "amqpPort": 5673,
+    "brokerBinding": {
+      "node": "r4test@localhost",
+      "amqpHost": "127.0.0.1",
+      "amqpPort": 5673,
+      "matchedListener": "127.0.0.1:5673",
+      "matchKind": "listener-interface",
+      "listeners": [
+        {
+          "interface": "127.0.0.1",
+          "port": 5673,
+          "protocol": "amqp"
+        }
+      ],
+      "verified": true
+    },
+    "workQueue": "security-model.m4.dispatch.worker.art20261210",
+    "retryQueuePrefix": "security-model.m4.dispatch.retry.art.",
+    "expectedRetryQueues": [
+      "security-model.m4.dispatch.retry.art.1s",
+      "security-model.m4.dispatch.retry.art.5s",
+      "security-model.m4.dispatch.retry.art.30s",
+      "security-model.m4.dispatch.retry.art.120s"
+    ],
+    "foundRetryQueues": [
+      "security-model.m4.dispatch.retry.art.1s",
+      "security-model.m4.dispatch.retry.art.120s",
+      "security-model.m4.dispatch.retry.art.30s",
+      "security-model.m4.dispatch.retry.art.5s"
+    ],
+    "workQueueFound": true,
+    "retryQueueCount": 4
+  },
+  "outbox": {
+    "unpublished": 0,
+    "publishing": 0,
+    "dead": 0
+  },
+  "consumption": {
+    "processing": 0,
+    "retry": 0,
+    "terminal": 2
+  },
+  "intentActive": 0,
+  "runningTasks": 0,
+  "activeLeases": 0,
+  "terminalTasks": 6,
+  "queues": [
+    {
+      "name": "security-model.m4.dispatch.worker.art20261210",
+      "ready": 0,
+      "unacked": 0,
+      "consumers": 0
+    },
+    {
+      "name": "security-model.m4.dispatch.retry.art.1s",
+      "ready": 0,
+      "unacked": 0,
+      "consumers": 0
+    },
+    {
+      "name": "security-model.m4.dispatch.retry.art.120s",
+      "ready": 0,
+      "unacked": 0,
+      "consumers": 0
+    },
+    {
+      "name": "security-model.m4.dispatch.retry.art.30s",
+      "ready": 0,
+      "unacked": 0,
+      "consumers": 0
+    },
+    {
+      "name": "security-model.m4.dispatch.retry.art.5s",
+      "ready": 0,
+      "unacked": 0,
+      "consumers": 0
+    }
+  ],
+  "blocking": [],
+  "pass": true,
+  "sampledAt": "2026-12-10T09:04:21.5020643+08:00"
+}

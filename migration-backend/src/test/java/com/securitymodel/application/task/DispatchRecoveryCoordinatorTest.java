@@ -28,7 +28,8 @@ class DispatchRecoveryCoordinatorTest {
     private final TaskRuntimeMetrics runtimeMetrics = mock(TaskRuntimeMetrics.class);
     private final DispatchRecoveryCoordinator coordinator = new DispatchRecoveryCoordinator(
             taskMapper, intentService, processRegistry, gpuLeaseService, dispatchCoordinator,
-            gate, runtimeMetrics, 30, 300, 20);
+            gate, runtimeMetrics, new DispatchRuntimePolicy("db", "api"), null, null,
+            30, 300, 20);
 
     @Test
     void pendingIntentIsReplayedAndNotFailedBeforeDispatch() {

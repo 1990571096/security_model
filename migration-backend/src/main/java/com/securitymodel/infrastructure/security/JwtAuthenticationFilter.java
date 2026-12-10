@@ -1,6 +1,7 @@
 package com.securitymodel.infrastructure.security;
 
 import com.securitymodel.application.audit.AuthenticatedUser;
+import com.securitymodel.application.task.TransientDatabaseFailure;
 import com.securitymodel.domain.user.SysUser;
 import com.securitymodel.infrastructure.persistence.mapper.SysUserMapper;
 import io.jsonwebtoken.Claims;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -50,9 +52,26 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         // request unauthenticated instead of reusing a stale SecurityContext.
         SecurityContextHolder.clearContext();
         if (authorization != null && authorization.startsWith("Bearer ")) {
+            Claims claims = null;
             try {
-                Claims claims = tokenService.parse(authorization.substring(7));
-                AuthenticatedUser identity = resolve(claims);
+                claims = tokenService.parse(authorization.substring(7));
+            } catch (RuntimeException ignored) {
+                // Invalid or expired token: leave the request unauthenticated.
+            }
+            if (claims != null) {
+                AuthenticatedUser identity;
+                try {
+                    identity = resolve(claims);
+                } catch (RuntimeException exception) {
+                    // The account-state read is a database call. If the pool is exhausted, this
+                    // is a transient capacity failure, not a bad credential; map it to the same
+                    // retryable 503 the task command path uses instead of a misleading 401.
+                    if (TransientDatabaseFailure.isServiceUnavailable(exception)) {
+                        writeBusy(response);
+                        return;
+                    }
+                    throw exception;
+                }
                 if (identity != null) {
                     List<SimpleGrantedAuthority> authorities = new ArrayList<>();
                     authorities.add(new SimpleGrantedAuthority(AuthenticatedUser.ROLE_USER));
@@ -62,11 +81,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     SecurityContextHolder.getContext().setAuthentication(
                             new UsernamePasswordAuthenticationToken(identity, null, authorities));
                 }
-            } catch (RuntimeException ignored) {
-                // Authorization is rejected by Spring Security when the token is invalid.
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    private void writeBusy(HttpServletResponse response) throws IOException {
+        response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setContentType("application/json;charset=UTF-8");
+        response.getWriter().write("{\"code\":\"TASK_QUOTA_BUSY\",\"message\":\"服务繁忙，请稍后重试\"}");
     }
 
     /**

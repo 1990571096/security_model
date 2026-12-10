@@ -21,7 +21,9 @@ import static org.mockito.Mockito.when;
 class TaskDispatchConsumptionServiceTest {
 
     private final DispatchConsumptionMapper mapper = mock(DispatchConsumptionMapper.class);
-    private final TaskDispatchConsumptionService service = new TaskDispatchConsumptionService(mapper);
+    private final GpuLeaseService gpuLeaseService = mock(GpuLeaseService.class);
+    private final TaskDispatchConsumptionService service = new TaskDispatchConsumptionService(mapper,
+            gpuLeaseService);
 
     @Test
     void terminalMessageIsDuplicateAndNeverRunsAgain() {
@@ -64,6 +66,25 @@ class TaskDispatchConsumptionServiceTest {
 
         assertEquals(TaskDispatchConsumptionService.ClaimState.CLAIMED, claim.state());
         assertNotNull(claim.claimToken());
+    }
+
+    @Test
+    void expiredProcessingRowIsNotReclaimedWhileRemoteExecutionIsAlive() {
+        when(mapper.insertProcessing(anyString(), any(), anyString(), any(), anyString(),
+                anyString(), any(), anyString(), any())).thenThrow(new DuplicateKeyException("dup"));
+        DispatchConsumption existing = existing(DispatchConsumption.PROCESSING);
+        existing.setClaimUntil(LocalDateTime.now().minusSeconds(1));
+        when(mapper.findByMessageId("m-1")).thenReturn(existing);
+        when(gpuLeaseService.isExecutionOwnedByLiveWorker(eq(11L), eq("run-1"), any())).thenReturn(true);
+
+        TaskDispatchConsumptionService.Claim claim = service.claim(event(), "worker-2", 300,
+                LocalDateTime.now());
+
+        assertEquals(TaskDispatchConsumptionService.ClaimState.IN_PROGRESS, claim.state());
+        verify(mapper).findByMessageId("m-1");
+        // The live owner keeps its claim token; no reclaim happens.
+        verify(mapper, org.mockito.Mockito.never()).reclaimExpired(anyString(), anyString(),
+                anyString(), any(), anyString(), any());
     }
 
     @Test

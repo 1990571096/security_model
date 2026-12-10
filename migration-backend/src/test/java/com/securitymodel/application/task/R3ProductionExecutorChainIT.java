@@ -133,6 +133,7 @@ class R3ProductionExecutorChainIT {
     void cancelStopsTheRealChildAndDoesNotLeaveARecoverableIntent() throws Exception {
         startWithMode("cancel");
         awaitProcessRecord();
+        awaitChildrenRecord();
         String runId = currentRunId();
         commandService.cancel(TASK_ID);
 
@@ -253,6 +254,8 @@ class R3ProductionExecutorChainIT {
     private void cleanupCrashWindow() {
         jdbc.update("DELETE FROM sys_task_dispatch_intent WHERE task_id = ?", CRASH_TASK_ID);
         jdbc.update("DELETE FROM sys_pre_defense WHERE task_id = ?", CRASH_TASK_ID);
+        jdbc.update("DELETE FROM sys_task_quota_reservation WHERE task_id = ?", CRASH_TASK_ID);
+        jdbc.update("UPDATE sys_task_quota_capacity SET reserved_count = 0");
         jdbc.update("""
                 UPDATE sys_gpu_lease
                 SET lease_token = NULL, task_id = NULL, run_id = NULL, attempt = NULL,
@@ -370,6 +373,25 @@ class R3ProductionExecutorChainIT {
         throw new AssertionError("real Python child process was not recorded");
     }
 
+    private void awaitChildrenRecord() throws Exception {
+        Path record = WORKSPACE.resolve("pre_defense-" + TASK_ID).resolve("attempt-1")
+                .resolve("python-children.json");
+        long deadline = System.currentTimeMillis() + 10_000L;
+        while (System.currentTimeMillis() < deadline) {
+            if (Files.isRegularFile(record)) {
+                try {
+                    if (objectMapper.readTree(Files.readString(record)).path("pids").isArray()) {
+                        return;
+                    }
+                } catch (IOException ignored) {
+                    // The child may still be writing the first record; retry until the deadline.
+                }
+            }
+            Thread.sleep(100);
+        }
+        throw new AssertionError("Python child did not publish its process-tree record");
+    }
+
     private void assertProcessGone() throws Exception {
         Path record = WORKSPACE.resolve("pre_defense-" + TASK_ID).resolve("attempt-1").resolve("process.json");
         if (!Files.isRegularFile(record)) {
@@ -424,6 +446,8 @@ class R3ProductionExecutorChainIT {
     private void cleanTask() {
         jdbc.update("DELETE FROM sys_task_dispatch_intent WHERE task_id = ?", TASK_ID);
         jdbc.update("DELETE FROM sys_pre_defense WHERE task_id = ?", TASK_ID);
+        jdbc.update("DELETE FROM sys_task_quota_reservation WHERE task_id = ?", TASK_ID);
+        jdbc.update("UPDATE sys_task_quota_capacity SET reserved_count = 0");
         jdbc.update("""
                 UPDATE sys_gpu_lease
                 SET lease_token = NULL, task_id = NULL, run_id = NULL, attempt = NULL,

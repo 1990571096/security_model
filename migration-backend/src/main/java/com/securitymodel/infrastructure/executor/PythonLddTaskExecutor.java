@@ -16,12 +16,17 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import com.securitymodel.infrastructure.observability.TaskRuntimeMetrics;
 import org.slf4j.MDC;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -46,6 +51,8 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
     private final String pythonExecutable;
     private final String pythonScript;
     private final long timeoutSeconds;
+    @Value("${security-model.executor.artifacts.shared-root:}")
+    private String sharedArtifactRoot;
     private final ConcurrentMap<String, Process> activeProcesses = new ConcurrentHashMap<>();
     private final java.util.Set<String> canceledRuns = ConcurrentHashMap.newKeySet();
 
@@ -59,18 +66,26 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         try {
             Path workingDirectory = Path.of(workspace).toAbsolutePath().normalize();
             if (!processRegistry.matchesWorkspace(workingDirectory)) {
+                log.warn("LDD 执行器校验失败: workspace 不匹配 configured={}", workingDirectory);
                 return false;
             }
             Path script = workingDirectory.resolve(pythonScript);
             if (!Files.isRegularFile(script) || !Files.isReadable(script)) {
+                log.warn("LDD 执行器校验失败: script 不可读 path={}", script);
                 return false;
             }
             // A bare interpreter name is resolved by the operating system on launch.
             Path executable = Path.of(pythonExecutable);
-            return (executable.getParent() == null && !executable.isAbsolute())
-                    || Files.isExecutable(workingDirectory.resolve(executable))
+            boolean bare = executable.getParent() == null && !executable.isAbsolute();
+            boolean resolvedExecutable = Files.isExecutable(workingDirectory.resolve(executable))
                     && Files.isRegularFile(workingDirectory.resolve(executable));
+            if (!bare && !resolvedExecutable) {
+                log.warn("LDD 执行器校验失败: executable 无效 path={}", workingDirectory.resolve(executable));
+                return false;
+            }
+            return true;
         } catch (java.nio.file.InvalidPathException exception) {
+            log.warn("LDD 执行器校验失败: 路径无效", exception);
             return false;
         }
     }
@@ -98,6 +113,8 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         this.pythonExecutable = pythonExecutable;
         this.pythonScript = pythonScript;
         this.timeoutSeconds = timeoutSeconds;
+        log.info("LDD 执行器配置: executable={}, script={}, workspace={}",
+                pythonExecutable, pythonScript, fingerprintService.getWorkspace());
     }
 
     @Override
@@ -132,6 +149,8 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
             updateProgress(request, 10);
             String result = invoke(request, context);
             String status = validateResult(result, request);
+            artifactPolicy.finalizeAttempt(context.taskDir);
+            result = publishSharedArtifacts(request, context, result);
             metricOutcome = finish(request, status, result) ? status : "unknown";
         } catch (DataAccessException exception) {
             // The DB may have committed before disconnecting. Let recovery read the
@@ -224,6 +243,170 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         return new ExecutionContext(taskDir, taskDir.resolve("request.json"), taskDir.resolve("result.json"),
                 taskDir.resolve("stdout.log"), taskDir.resolve("stderr.log"),
                 taskDir.resolve("progress.json"));
+    }
+
+    private String publishSharedArtifacts(DefenseTaskRequest request, ExecutionContext context,
+                                          String rawResult) throws IOException {
+        if (!StringUtils.hasText(sharedArtifactRoot) || context == null) {
+            return rawResult;
+        }
+        Path localRoot = context.taskDir.toRealPath();
+        Path sharedRoot = Path.of(sharedArtifactRoot).toAbsolutePath().normalize();
+        Files.createDirectories(sharedRoot);
+        sharedRoot = sharedRoot.toRealPath();
+        Path taskRoot = sharedRoot.resolve("task-" + request.getTaskId()).normalize();
+        Path runRoot = taskRoot.resolve(request.getRunId()).normalize();
+        Path published = runRoot.resolve("attempt-" + request.getAttempt()).normalize();
+        if (!taskRoot.startsWith(sharedRoot) || !runRoot.startsWith(taskRoot)
+                || !published.startsWith(runRoot)) {
+            throw new IOException("共享产物路径无效");
+        }
+        if (Files.isSymbolicLink(taskRoot)) {
+            throw new IOException("共享产物任务目录不能是符号链接");
+        }
+        Files.createDirectories(taskRoot);
+        if (!taskRoot.toRealPath().startsWith(sharedRoot)) {
+            throw new IOException("共享产物任务目录不能越出配置根目录");
+        }
+        if (Files.isSymbolicLink(runRoot)) {
+            throw new IOException("共享产物运行目录不能是符号链接");
+        }
+        Files.createDirectories(runRoot);
+        if (!runRoot.toRealPath().startsWith(sharedRoot)) {
+            throw new IOException("共享产物目录不能越出配置根目录");
+        }
+        if (Files.exists(published, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("共享产物 attempt 已存在，拒绝覆盖");
+        }
+        Path publicationLock = runRoot.resolve(".attempt-" + request.getAttempt() + ".publishing.lock");
+        Path staging = null;
+        try (FileChannel lockChannel = FileChannel.open(publicationLock,
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             FileLock ignored = acquirePublicationLock(lockChannel)) {
+            if (Files.exists(published, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                throw new IOException("共享产物 attempt 已存在，拒绝覆盖");
+            }
+            staging = Files.createTempDirectory(runRoot, ".publishing-");
+            try (var entries = Files.walk(localRoot)) {
+                for (Path source : entries.filter(Files::isRegularFile).toList()) {
+                    Path relative = localRoot.relativize(source);
+                    if (isPrivateExecutorFile(source.getFileName().toString())) {
+                        continue;
+                    }
+                    Path realSource = source.toRealPath();
+                    if (!realSource.startsWith(localRoot)) {
+                        throw new IOException("执行器文件越出 attempt 工作目录");
+                    }
+                    Path target = staging.resolve(relative).normalize();
+                    if (!target.startsWith(staging)) {
+                        throw new IOException("执行器文件路径无效");
+                    }
+                    Files.createDirectories(target.getParent());
+                    Files.copy(realSource, target);
+                }
+            }
+            try {
+                Files.move(staging, published, StandardCopyOption.ATOMIC_MOVE);
+            } catch (java.nio.file.AtomicMoveNotSupportedException exception) {
+                Files.move(staging, published);
+            }
+        } catch (IOException | RuntimeException exception) {
+            deleteTree(staging);
+            throw exception;
+        }
+
+        ObjectNode result = (ObjectNode) objectMapper.readTree(rawResult);
+        JsonNode artifactsNode = result.path("artifacts");
+        if (artifactsNode instanceof ObjectNode artifacts) {
+            artifacts.put("path", published.toString());
+            artifacts.put("storage", "shared-filesystem");
+            artifacts.put("task_id", request.getTaskId());
+            artifacts.put("run_id", request.getRunId());
+            artifacts.put("attempt", request.getAttempt());
+            rewritePublishedPaths(artifacts, localRoot, published);
+            var logs = objectMapper.createArrayNode();
+            for (String name : List.of("stdout.log", "stderr.log")) {
+                Path log = published.resolve(name);
+                if (Files.isRegularFile(log)) {
+                    logs.add(log.toString());
+                }
+            }
+            artifacts.set("logs", logs);
+        }
+        return objectMapper.writeValueAsString(result);
+    }
+
+    private FileLock acquirePublicationLock(FileChannel channel) throws IOException {
+        try {
+            FileLock lock = channel.tryLock();
+            if (lock == null) {
+                throw new IOException("共享产物 attempt 正在由其他 Worker 发布，拒绝并发写入");
+            }
+            return lock;
+        } catch (OverlappingFileLockException exception) {
+            throw new IOException("共享产物 attempt 正在由当前进程并发发布，拒绝并发写入", exception);
+        }
+    }
+
+    private boolean isPrivateExecutorFile(String name) {
+        String normalized = name.toLowerCase(java.util.Locale.ROOT);
+        return normalized.startsWith(".") || normalized.endsWith(".part")
+                || normalized.endsWith(".tmp")
+                || List.of("request.json", "result.json", "progress.json", "process.json",
+                "python-children.json", "manifest.json").contains(normalized);
+    }
+
+    private void rewritePublishedPaths(JsonNode node, Path localRoot, Path publishedRoot) {
+        if (node instanceof ObjectNode object) {
+            List<String> names = new ArrayList<>();
+            object.fieldNames().forEachRemaining(names::add);
+            for (String name : names) {
+                JsonNode value = object.get(name);
+                if (value.isTextual()) {
+                    object.put(name, rewritePath(value.asText(), localRoot, publishedRoot));
+                } else {
+                    rewritePublishedPaths(value, localRoot, publishedRoot);
+                }
+            }
+        } else if (node instanceof com.fasterxml.jackson.databind.node.ArrayNode array) {
+            for (int index = 0; index < array.size(); index++) {
+                JsonNode value = array.get(index);
+                if (value.isTextual()) {
+                    array.set(index, objectMapper.getNodeFactory().textNode(
+                            rewritePath(value.asText(), localRoot, publishedRoot)));
+                } else {
+                    rewritePublishedPaths(value, localRoot, publishedRoot);
+                }
+            }
+        }
+    }
+
+    private String rewritePath(String raw, Path localRoot, Path publishedRoot) {
+        try {
+            Path value = Path.of(raw).toAbsolutePath().normalize();
+            if (value.startsWith(localRoot)) {
+                Path replacement = publishedRoot.resolve(localRoot.relativize(value)).normalize();
+                if (replacement.startsWith(publishedRoot)) {
+                    return replacement.toString();
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Non-path result strings are left unchanged.
+        }
+        return raw;
+    }
+
+    private void deleteTree(Path root) {
+        if (root == null || !Files.exists(root)) {
+            return;
+        }
+        try (var entries = Files.walk(root)) {
+            for (Path entry : entries.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                Files.deleteIfExists(entry);
+            }
+        } catch (IOException exception) {
+            log.warn("Could not remove unpublished artifact staging directory: {}", root, exception);
+        }
     }
 
     private String invoke(DefenseTaskRequest request, ExecutionContext context)
@@ -324,8 +507,25 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         }
     }
 
+    /**
+     * Progress is a lease-fenced writeback. The Worker only learns that it lost the slot after
+     * the fact, so the SQL itself must reject a write made with a lease that expired, was
+     * released, or was superseded; 0 rows is recorded instead of silently reviving a stale run.
+     */
     private void updateProgress(DefenseTaskRequest request, int progress) {
-        taskMapper.updateRunningProgress(request.getTaskId(), request.getRunId(), progress);
+        if (!StringUtils.hasText(request.getGpuLeaseToken())
+                || !StringUtils.hasText(request.getGpuSlotId())) {
+            taskMapper.updateRunningProgress(request.getTaskId(), request.getRunId(), progress);
+            return;
+        }
+        int updated = taskMapper.updateRunningProgressFenced(request.getTaskId(), request.getRunId(),
+                request.getAttempt(), progress, request.getGpuSlotId(), request.getGpuLeaseToken(),
+                java.time.LocalDateTime.now());
+        if (updated != 1) {
+            log.warn("陈旧进度写回被拒绝: taskId={}, runId={}, attempt={}, progress={}, slot={}",
+                    request.getTaskId(), request.getRunId(), request.getAttempt(), progress,
+                    request.getGpuSlotId());
+        }
     }
 
     private void updateProgressFromSnapshot(DefenseTaskRequest request, Path progressFile) {
@@ -350,9 +550,26 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
     }
 
     private boolean finish(DefenseTaskRequest request, String status, String result) {
-        return taskMapper.finishWithResultForAttempt(request.getTaskId(), request.getRunId(),
-                request.getAttempt(), result, status, "success".equals(status) ? 100 : 0,
-                java.time.LocalDateTime.now()) == 1;
+        int progress = "success".equals(status) ? 100 : 0;
+        if (!StringUtils.hasText(request.getGpuLeaseToken())
+                || !StringUtils.hasText(request.getGpuSlotId())) {
+            return taskMapper.finishWithResultForAttempt(request.getTaskId(), request.getRunId(),
+                    request.getAttempt(), result, status, progress,
+                    java.time.LocalDateTime.now()) == 1;
+        }
+        int updated = taskMapper.finishWithResultForAttemptFenced(request.getTaskId(),
+                request.getRunId(), request.getAttempt(), result, status, progress,
+                java.time.LocalDateTime.now(), request.getGpuSlotId(), request.getGpuLeaseToken(),
+                java.time.LocalDateTime.now());
+        if (updated != 1) {
+            // The result is real but this Worker may no longer decide the attempt: the lease
+            // expired, was released, or the slot was quarantined. Never claim success here.
+            log.warn("陈旧终态写回被拒绝，结果保持未收敛: taskId={}, runId={}, attempt={}, status={}, slot={}",
+                    request.getTaskId(), request.getRunId(), request.getAttempt(), status,
+                    request.getGpuSlotId());
+            return false;
+        }
+        return true;
     }
 
     private void fail(DefenseTaskRequest request, ExecutionContext context, String startedAt,
@@ -373,7 +590,23 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         result.put("started_at", startedAt);
         result.put("finished_at", OffsetDateTime.now().toString());
         result.set("artifacts", artifacts(context));
-        finish(request, "failed", result.toString());
+        String serialized = result.toString();
+        try {
+            if (context != null) {
+                artifactPolicy.finalizeAttempt(context.taskDir);
+                serialized = publishSharedArtifacts(request, context, serialized);
+            }
+        } catch (Exception exception) {
+            log.warn("Failed task artifacts could not be published: taskId={}, runId={}, reason={}",
+                    request.getTaskId(), request.getRunId(), exception.getMessage());
+            if (StringUtils.hasText(sharedArtifactRoot)) {
+                ObjectNode unavailable = (ObjectNode) result.get("artifacts");
+                unavailable.remove(List.of("path", "logs"));
+                unavailable.put("available", false);
+                serialized = result.toString();
+            }
+        }
+        finish(request, "failed", serialized);
     }
 
     private ObjectNode artifacts(ExecutionContext context) {
@@ -381,11 +614,13 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         artifacts.put("type", "executor_workspace");
         artifacts.put("available", context != null);
         if (context != null) {
-            artifacts.put("path", context.taskDir.toString());
-            var logs = objectMapper.createArrayNode();
-            logs.add(context.stdoutFile.toString());
-            logs.add(context.stderrFile.toString());
-            artifacts.set("logs", logs);
+            if (!StringUtils.hasText(sharedArtifactRoot)) {
+                artifacts.put("path", context.taskDir.toString());
+                var logs = objectMapper.createArrayNode();
+                logs.add(context.stdoutFile.toString());
+                logs.add(context.stderrFile.toString());
+                artifacts.set("logs", logs);
+            }
         }
         return artifacts;
     }

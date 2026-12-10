@@ -132,8 +132,9 @@ public class RabbitDispatchTransport implements DispatchTransport {
                         throw new IllegalStateException("RABBIT_UNROUTABLE: 消息不可路由 "
                                 + event.messageId());
                     }
-                    log.info("RabbitMQ 发布已确认: publishId={}, businessMessageId={}",
-                            publishId, event.messageId());
+                    log.info("RabbitMQ 发布已确认: publishId={}, businessMessageId={}, "
+                                    + "exchange={}, routingKey={}",
+                            publishId, event.messageId(), targetExchange, targetRoutingKey);
                     return null;
                 } finally {
                     try {

@@ -1,0 +1,31 @@
+{
+  "checkId": "M4-04-outbox-publish-anomaly",
+  "schema": "security_model_r4_m4demo_20261210",
+  "candidateSha": "c6c09392fc0bd38e36b58efd0cba9194cdabd6b2",
+  "summary": "Rabbit 节点停机后创建并显式启动任务：Outbox 两次发布确认失败并按 5s/30s 退避重试，节点恢复后第 3 次发布确认成功，Worker 只消费一次，任务 pending->success，attempt=1。",
+  "taskId": "2130834695518769153",
+  "runId": "4558e782-4258-4c96-9d73-79444505fab7",
+  "messageId": "4a89f1e6-3d19-4e8d-ada1-514a17246337",
+  "sequence": [
+    {"at": "2026-12-10 09:19:15", "event": "task created via LB (api-a/api-b), Rabbit 节点已停止"},
+    {"at": "2026-12-10 09:19:16", "event": "POST /api/pre-defense/start/{taskId} 返回 200，任务在 broker 不可用时进入 pending/running 派发"},
+    {"at": "2026-12-10 09:19:23.944", "event": "TaskOutboxRelay 发布失败 attempts=1 delayMs=5000 reason=RABBIT_PUBLISH_FAILED: 发布确认失败"},
+    {"at": "2026-12-10 09:19:30.006", "event": "TaskOutboxRelay 发布失败 attempts=2 delayMs=30000"},
+    {"at": "2026-12-10 09:20:00.426", "event": "RabbitDispatchTransport 发布已确认 businessMessageId=4a89f1e6-... exchange=security-model.m3.dispatch.exchange.20261210091753"},
+    {"at": "2026-12-10 09:20:00.533", "event": "worker-m3-w1 / m3-slot-a python start pid=36668"},
+    {"at": "2026-12-10 09:20:03.553", "event": "worker-m3-w1 python end"},
+    {"at": "2026-12-10 09:20:03", "event": "任务终态 success progress=100 attempt=1"}
+  ],
+  "database": {
+    "outbox": {"status": "published", "publish_attempts": 3, "published_at": "2026-12-10 09:20:00.428", "last_error": null},
+    "intent": {"intent_id": 6, "attempt": 1, "status": "submitted", "error_code": null},
+    "consumption": {"message_id": "4a89f1e6-3d19-4e8d-ada1-514a17246337", "status": "terminal", "outcome": "success", "error_code": "TASK_SUCCESS"},
+    "task": {"status": "success", "progress": 100, "current_attempt": 1}
+  },
+  "evidencePaths": [
+    "tmp/m4-final-20261210/demo-walkthrough/api-a/api.log",
+    "tmp/m4-final-20261210/demo-walkthrough/api-b/api.log",
+    "tmp/m4-final-20261210/demo-walkthrough/worker-1-events.jsonl"
+  ],
+  "notes": "发布失败由 publisher confirm 返回确认失败触发，不是路由不可达；两次失败均未产生消费账本行，恢复后仅一次投递，账本仅一条 terminal/success 记录。"
+}

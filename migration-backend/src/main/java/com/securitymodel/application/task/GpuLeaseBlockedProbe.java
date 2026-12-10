@@ -42,6 +42,16 @@ public class GpuLeaseBlockedProbe {
             return;
         }
         for (GpuLease lease : blocked) {
+            if (lease.getReleasedAt() != null) {
+                // No execution owns the row any more: drop the stale marker instead of waiting
+                // for a probe that has no process identity to verify.
+                int cleared = leaseService.clearReleasedBlock(lease.getSlotId());
+                if (cleared > 0) {
+                    log.info("GPU 槽位隔离标记已清理: slotId={}, taskId={}, runId={}",
+                            lease.getSlotId(), lease.getTaskId(), lease.getRunId());
+                }
+                continue;
+            }
             if (lease.getTaskId() == null || lease.getRunId() == null) {
                 continue;
             }

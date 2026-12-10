@@ -153,6 +153,12 @@ public interface DispatchOutboxMapper extends BaseMapper<DispatchOutbox> {
     LocalDateTime oldestUnpublishedAt();
 
     @Select("""
+            SELECT MIN(created_at) FROM sys_dispatch_outbox
+            WHERE status IN ('new', 'failed') AND next_at <= #{now}
+            """)
+    LocalDateTime oldestReadyAt(@Param("now") LocalDateTime now);
+
+    @Select("""
             SELECT * FROM sys_dispatch_outbox
             WHERE status = 'dead'
             ORDER BY updated_at DESC

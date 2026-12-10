@@ -1,5 +1,6 @@
 package com.securitymodel.application.task;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -259,6 +260,8 @@ public class PreDefenseTaskCommandService {
         if (updated != 1) {
             throw new TaskCommandException("任务状态已变化，请刷新后重试");
         }
+        taskExecutionQuotaPolicy.releaseInTransaction(taskId, task.getCurrentRunId(), task.getCurrentAttempt(),
+                "TASK_CANCELED");
         dispatchIntentService.abandon(taskId, task.getCurrentRunId(), task.getCurrentAttempt(),
                 "TASK_CANCELED", LocalDateTime.now());
         if (dispatchRuntimePolicy.directDispatchOwnedByApi()) {
@@ -529,9 +532,12 @@ public class PreDefenseTaskCommandService {
         DefenseTaskRequest request;
         try {
             request = buildExecutionRequest(task, runId, attempt, lease, approvedPlan);
-            ObjectNode quota = taskExecutionQuotaPolicy.validateAndBuildSnapshot(task);
             LocalDateTime startTime = LocalDateTime.now();
             request.setAcceptedAt(startTime);
+            // Fast local pre-check runs before the claim. The durable global reservation is
+            // written at the end of the transaction, so the global row lock covers only the
+            // final quota write and snapshot update instead of the whole launch path.
+            ObjectNode quota = taskExecutionQuotaPolicy.validateAndBuildSnapshot(task);
             String snapshot = appendExecutionSnapshot(task, request, startTime, quota, lease);
             int claimed = taskMapper.claimForExecution(
                     task.getTaskId(), request.getRunId(), request.getAttempt(), startTime, snapshot);
@@ -543,6 +549,21 @@ public class PreDefenseTaskCommandService {
                     executionFingerprintService.sha256(runtime.toString()), startTime);
             if (rabbitApi) {
                 taskOutboxService.createPending(request, intent, startTime, task.getOwnerUserId());
+            }
+            taskExecutionQuotaPolicy.reserveQuota(task, request.getRunId(), request.getAttempt());
+            if (taskExecutionQuotaPolicy.ledgerEnabled()) {
+                quota.put("reservationLedger", "mysql");
+                quota.put("reservationRunId", request.getRunId());
+                quota.put("reservationAttempt", request.getAttempt());
+            } else {
+                quota.put("reservationLedger", "disabled");
+            }
+            String finalSnapshot = attachQuotaSnapshot(snapshot, request.getRunId(),
+                    request.getAttempt(), quota);
+            int updated = taskMapper.updateExecutionSnapshotForRun(
+                    task.getTaskId(), request.getRunId(), request.getAttempt(), finalSnapshot);
+            if (updated != 1) {
+                throw new TaskCommandException("TASK_SNAPSHOT_STALE", "任务运行快照已变化，请重试");
             }
         } catch (RuntimeException exception) {
             // The DB transaction will roll the lease row back, but this JVM's in-memory
@@ -657,6 +678,34 @@ public class PreDefenseTaskCommandService {
         snapshot.put("version", 2);
         snapshot.set("attempts", attempts);
         return snapshot.toString();
+    }
+
+    private String attachQuotaSnapshot(String snapshot, String runId, Integer attempt,
+                                       ObjectNode quota) {
+        try {
+            JsonNode parsed = objectMapper.readTree(snapshot);
+            if (!(parsed instanceof ObjectNode root)
+                    || !(root.get("attempts") instanceof ArrayNode attempts)) {
+                throw new IllegalStateException("execution snapshot has no attempts array");
+            }
+            for (JsonNode item : attempts) {
+                if (!(item instanceof ObjectNode attemptNode)) {
+                    continue;
+                }
+                if (runId.equals(attemptNode.path("runId").asText())
+                        && attempt.equals(attemptNode.path("attempt").asInt())) {
+                    attemptNode.remove("snapshotHash");
+                    attemptNode.set("quota", quota);
+                    attemptNode.put("snapshotHash",
+                            executionFingerprintService.sha256(attemptNode.toString()));
+                    return root.toString();
+                }
+            }
+            throw new IllegalStateException("execution snapshot has no matching attempt");
+        } catch (Exception exception) {
+            throw new TaskCommandException("TASK_SNAPSHOT_INVALID",
+                    "任务运行快照无法写入配额信息");
+        }
     }
 
     private int nextAttempt(String existingSnapshot) {

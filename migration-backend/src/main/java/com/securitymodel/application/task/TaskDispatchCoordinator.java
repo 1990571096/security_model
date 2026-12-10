@@ -17,8 +17,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
-import java.util.LinkedHashMap;
-import java.util.Map;
 
 /**
  * Conditional dispatch and replay. Only the caller that wins
@@ -124,6 +122,16 @@ public class TaskDispatchCoordinator {
         }
         DispatchClaimTransactionService.ClaimOutcome claim;
         try {
+            // Never start this attempt while a slot still records the run as its owner: the
+            // previous holder vanished without proving its Python exited, and a second slot
+            // would then run the same attempt twice. Quarantine is written outside the claim
+            // transaction so the isolation decision survives the GPU_ failure below.
+            if (!gpuLeaseService.findUnreleasedByRun(intent.getTaskId(), intent.getRunId()).isEmpty()) {
+                gpuLeaseService.quarantineUnprovenRun(intent.getTaskId(), intent.getRunId(),
+                        "EXECUTION_UNPROVEN");
+                throw new TaskCommandException(
+                        "GPU_LEASE_EXPIRED: 该轮次仍有未释放的执行租约，执行归属未确认退出，槽位保持隔离");
+            }
             claim = claimTransactionService.claim(intent, LocalDateTime.now());
         } catch (TaskCommandException exception) {
             if (exception.getMessage() != null && exception.getMessage().startsWith("GPU_")) {
@@ -383,21 +391,6 @@ public class TaskDispatchCoordinator {
     }
     private String failureResult(Long taskId, String runId, Integer attempt,
                                  String errorCode, String reason) {
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("executor", "security-model-platform");
-        result.put("stage", "dispatch");
-        result.put("status", "failed");
-        result.put("task_id", taskId);
-        result.put("run_id", runId);
-        result.put("attempt", attempt);
-        result.put("error_code", errorCode);
-        result.put("failure_reason", com.securitymodel.application.task.TaskFailureMessages.forCode(errorCode));
-        result.put("finished_at", LocalDateTime.now().toString());
-        result.put("artifacts", Map.of());
-        try {
-            return objectMapper.writeValueAsString(result);
-        } catch (Exception exception) {
-            return "{\"status\":\"failed\",\"error_code\":\"" + errorCode + "\"}";
-        }
+        return TaskFailureResults.build(objectMapper, taskId, runId, attempt, errorCode, reason);
     }
 }

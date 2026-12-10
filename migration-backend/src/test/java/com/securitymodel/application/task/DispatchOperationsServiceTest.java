@@ -88,6 +88,7 @@ class DispatchOperationsServiceTest {
     private DispatchOperationsService service() {
         return new DispatchOperationsService(currentUserService, new DispatchRuntimePolicy("db", "api"),
                 outboxService, consumptionService, processRegistry, taskMapper, intentService,
-                auditService, ownershipProbe, gpuLeaseService, readinessGate, lifecycleProvider);
+                auditService, ownershipProbe, gpuLeaseService, readinessGate, lifecycleProvider,
+                3600, 300, 7200, 5000, 1000);
     }
 }

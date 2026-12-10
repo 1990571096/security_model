@@ -147,6 +147,10 @@ class MySqlTaskPersistenceIT {
                   metadata_path VARCHAR(1024) NULL,
                   error_code VARCHAR(64) NULL,
                   failure_reason VARCHAR(1000) NULL,
+                  owner_instance_id VARCHAR(128) NULL,
+                  claim_token CHAR(36) NULL,
+                  lease_until DATETIME(3) NULL,
+                  zip_sha256 CHAR(64) NULL,
                   start_time DATETIME NULL,
                   end_time DATETIME NULL,
                   create_by VARCHAR(255) NULL,
@@ -363,6 +367,27 @@ class MySqlTaskPersistenceIT {
                 now.minusSeconds(30), 20);
         assertEquals(1, selected.size());
         assertEquals("run-old", selected.get(0).getRunId());
+    }
+
+    @Test
+    void conditionalClaimDeleteNeverRemovesASucceededResponse() {
+        LocalDateTime now = LocalDateTime.now();
+        com.securitymodel.domain.task.RequestIdempotencyRecord succeeded =
+                idempotency(9L, "task.start", "commit-ack-lost", "hash-s", now, now.plusHours(24));
+        idempotencyMapper.insert(succeeded);
+        assertEquals(1, idempotencyMapper.markSucceeded(succeeded.getRecordId(), 200,
+                "{\"status\":\"running\"}", 41L, now));
+        assertEquals(0, idempotencyMapper.deleteProcessingById(succeeded.getRecordId()),
+                "a succeeded row must survive a late cleanup after an unknown commit outcome");
+        assertEquals("succeeded", jdbc.queryForObject(
+                "SELECT status FROM sys_request_idempotency WHERE record_id = ?",
+                String.class, succeeded.getRecordId()));
+
+        com.securitymodel.domain.task.RequestIdempotencyRecord processing =
+                idempotency(9L, "task.start", "never-committed", "hash-p", now, now.plusHours(24));
+        idempotencyMapper.insert(processing);
+        assertEquals(1, idempotencyMapper.deleteProcessingById(processing.getRecordId()));
+        assertNull(idempotencyMapper.findByKey(9L, "task.start", "never-committed", now));
     }
 
     @Test
@@ -1180,6 +1205,35 @@ class MySqlTaskPersistenceIT {
     }
 
     @Test
+    void staleExportTokenCannotRenewOrPublishOverTheCurrentOwner() {
+        jdbc.update("""
+                INSERT INTO sys_pre_defense_export
+                  (task_id, isolation_ratio, status, progress, owner_instance_id, claim_token, lease_until)
+                VALUES (92, 15, 'running', 20, 'api-b', 'token-new',
+                        DATE_ADD(NOW(3), INTERVAL 5 MINUTE))
+                """);
+        Long exportId = jdbc.queryForObject(
+                "SELECT export_id FROM sys_pre_defense_export WHERE task_id=92", Long.class);
+        LocalDateTime now = LocalDateTime.now();
+        assertEquals(0, exportMapper.renewLease(exportId, "token-old", now.plusMinutes(5)),
+                "an old execution must not renew the new claim");
+        assertEquals(0, exportMapper.markSuccess(exportId, "token-old", "/artifacts/old.zip",
+                null, "a".repeat(64), now), "an old execution must not publish its ZIP");
+        assertNull(jdbc.queryForObject(
+                "SELECT file_path FROM sys_pre_defense_export WHERE task_id=92", String.class));
+
+        assertEquals(1, exportMapper.renewLease(exportId, "token-new", now.plusMinutes(5)));
+        assertEquals(1, exportMapper.markSuccess(exportId, "token-new", "/artifacts/new.zip",
+                null, "b".repeat(64), now));
+        assertEquals(0, exportMapper.markSuccess(exportId, "token-old", "/artifacts/old.zip",
+                null, "a".repeat(64), now));
+        assertEquals("/artifacts/new.zip", jdbc.queryForObject(
+                "SELECT file_path FROM sys_pre_defense_export WHERE task_id=92", String.class));
+        assertEquals("b".repeat(64), jdbc.queryForObject(
+                "SELECT zip_sha256 FROM sys_pre_defense_export WHERE task_id=92", String.class));
+    }
+
+    @Test
     void outboxClaimAndConditionalPublishAreDurable() {
         TaskOutboxService service = new TaskOutboxService(outboxMapper, outboxObjectMapper());
         LocalDateTime now = LocalDateTime.now();
@@ -1267,7 +1321,8 @@ class MySqlTaskPersistenceIT {
                 taskMapper, mock(TaskDispatchIntentService.class),
                 mock(OperationAuditService.class), mock(WorkerOwnershipProbe.class),
                 mock(GpuLeaseService.class), new SchedulingReadinessGate(),
-                mock(org.springframework.beans.factory.ObjectProvider.class));
+                mock(org.springframework.beans.factory.ObjectProvider.class),
+                3600, 300, 7200, 5000, 1000);
 
         TaskCommandException error = assertThrows(TaskCommandException.class,
                 () -> operations.replayDead("old-attempt-message"));
@@ -1338,7 +1393,8 @@ class MySqlTaskPersistenceIT {
 
     @Test
     void consumptionLedgerIsIdempotent() {
-        TaskDispatchConsumptionService service = new TaskDispatchConsumptionService(consumptionMapper);
+        TaskDispatchConsumptionService service = new TaskDispatchConsumptionService(consumptionMapper,
+                mock(GpuLeaseService.class));
         LocalDateTime now = LocalDateTime.now();
         DispatchEvent event = new DispatchEvent(DispatchEvent.SCHEMA_VERSION, "message-it-1",
                 DispatchEvent.EVENT_TASK_DISPATCH, 802L, "run-it", 1, null, 17L,

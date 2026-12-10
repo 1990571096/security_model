@@ -10,7 +10,7 @@
 
 ## 90 秒口述
 
-> 平台默认是单机 `db` 模式。用户在页面选好数据集、LDD 和参数，创建接口只写一条 `pending` 任务，不启动训练。用户核对后点启动，后端用 `SELECT FOR UPDATE` 锁任务行，检查归属和状态，分配 `runId` 和 `attempt`，写执行快照、派发意图，并在事务内把任务改成 `running`。事务提交后才把请求送进本地线程池。
+> 平台默认是单机 `rabbit/all`：一个 API JVM 加一个 Worker JVM，使用真实 RabbitMQ。用户在页面选好数据集、LDD 和参数，创建接口只写一条 `pending` 任务，不启动训练。用户核对后点启动，后端用 `SELECT FOR UPDATE` 锁任务行，检查归属和状态，分配 `runId` 和 `attempt`，写执行快照、派发意图和 Outbox，并在同一事务内把任务改成 `running`。事务提交后 Relay 发布到 Broker，Worker 消费并领取本轮后才执行；显式 `db` 回退则在提交后把请求送进 API 本地线程池。
 >
 > 执行器把本轮请求写成 `request.json`，用 `ProcessBuilder` 启动 Python 适配器；Python 解析后生成任务脚本，再启动 VaB 训练。训练期间写 `progress.json`，结束后写 `result.json`。Java 校验 `stage、run_id、attempt、status、artifacts`，再用带 `current_run_id` 和 `status='running'` 的 SQL 更新终态。旧轮结果晚到会影响 0 行。
 >
@@ -18,7 +18,7 @@
 
 ## 三分钟白板
 
-先画默认 `db` 路线：
+先画默认 `rabbit` 路线；显式 `db` 回退只是把 Outbox/Relay/Worker 换成提交后的本地线程池：
 
 ```text
 Vue
@@ -28,10 +28,10 @@ Spring Boot ──INSERT──> MySQL(pending)
  │
  │ 用户确认 POST /start
  ▼
-事务: FOR UPDATE → runId/attempt → 申请租约 → 写快照、running 与 intent
+事务: FOR UPDATE → runId/attempt → 申请租约 → 写快照、running、intent 与 Outbox
  │ COMMIT
  ▼
-afterCommit → taskAsync 线程池
+Relay ──publish confirm──> RabbitMQ ──deliver──> Worker(consume/claim)
  │
  ▼
 Java 执行器 ──request.json──> Python 适配器 ──> VaB
@@ -74,7 +74,7 @@ Java 执行器 ──request.json──> Python 适配器 ──> VaB
 | --- | --- | --- |
 | Java 基础与数据库 | 两次启动与迟到回写 | “用户可能连点启动。两个请求都想领取任务 42，我先画行锁和状态条件，再讲第一轮晚到的结果怎样被拒绝。” |
 | 系统工程 | 子进程与业务状态 | “Java 启动 Python 时交出文件路径。Python 的退出码、结果文件和数据库轮次分别提供三种证据。” |
-| 消息系统 | 启动提交后宕机、消息重投 | “默认走本地线程池，可选链路把派发交给 RabbitMQ。我用发布前后各一次崩溃解释 Outbox 和消费账本。” |
+| 消息系统 | 启动提交后宕机、消息重投 | “默认 `rabbit` 链路把派发交给 Broker，`db` 只是显式回退。我用发布前后各一次崩溃解释 Outbox、发布确认和消费账本。” |
 | Agent 与应用开发 | 助手解释失败或提交写入预览 | “助手查任务、收集证据并组织解释。写入走预览和确认，由现有 Java 服务检查权限、状态和参数。” |
 
 练习时让同伴在任意箭头打断。比如问「你说 Python 回写，又说 Java 控制数据库，谁调用 SQL？」继续指向图中的 `result.json` 与 `finishForRun`，说明 Python 写文件、Java 读文件并写库，再接回报告和导出。
@@ -109,9 +109,26 @@ Java 执行器 ──request.json──> Python 适配器 ──> VaB
 | 6 | 日志/报告 | 日志按 offset 增量读，报告来自结构化结果 |
 | 7 | 运行监控 | 本机指标在前；“执行资源 / 平台接入 / 消息派发”分组在后 |
 | 8 | 数据统计 | 状态环、7/14/30 趋势、质量环、阶段构成和统计口径 |
-| 9 | Rabbit 模式说明 | 查看运行时模式。默认配置为 `db/api`，切换后用消费者和 Broker 状态佐证 |
+| 9 | Rabbit 模式说明 | 查看运行时模式。仓库默认 `rabbit/api`，标准脚本 `rabbit/all`；切到 `db` 时说明这是显式回退 |
 
 演示时不要只展示成功页。准备一个失败/取消场景，说明状态为什么不会被旧结果覆盖；再准备一次 `GET /api/observability/dispatch`，说明怎样区分“代码支持 MQ”和“当前启用 MQ”。
+
+## 十分钟可靠性演示
+
+这条路线用于讲后端工程能力。优先使用已保存的验收记录和脱敏证据，不要求临时重跑故障注入。讲之前确认本地没有遗留应用进程；若要现场启动服务，只使用独立 schema、独立 vhost 和专用端口。
+
+| 时间 | 展示内容 | 讲解重点 | 证据 |
+| --- | --- | --- | --- |
+| 0:00–1:00 | 拓扑图与阶段范围 | MySQL 是业务事实源；RabbitMQ 承担异步派发；本项目已验证的是同机多 JVM，不宣称跨物理机高可用 | [可靠派发与多实例计划](sdd/30-reliable-multi-instance-development-plan.md) |
+| 1:00–2:30 | 创建、确认启动与幂等键 | 创建任务保持 `pending`；显式启动才分配 run/attempt。并发同键请求收敛到同一任务和一套调度记录 | [M2 验收](sdd/32-m2-acceptance.md) |
+| 2:30–4:00 | Outbox、Relay、消费账本 | 业务事务先落库，Relay 在事务外发布；重复投递由账本、租约和任务轮次条件收敛，不承诺 exactly-once | [M1 验收](sdd/31-m1-acceptance.md)、[系统派发说明](system/06-reliability-and-dispatch.md) |
+| 4:00–5:30 | 双 API 与配额 | 展示两 API 间同键重放、用户/全局并发上限，以及锁等待或连接池耗尽时的稳定错误和重放恢复 | [M2 验收](sdd/32-m2-acceptance.md) |
+| 5:30–7:00 | 双 Worker 与槽位隔离 | 两 Worker 可并行使用不同虚拟槽；同槽任务不双占。说明槽位是数据库虚拟资源，不代表两张真实 GPU | [M3 总验收记录](sdd/33-m3-acceptance.md) |
+| 7:00–8:30 | Worker 断连与恢复 | 展示单 Worker 数据库断链、隔离期间另一 Worker 继续处理、恢复后 fencing token 变化及旧 token 写回 0 行 | [M3-06 验收](sdd/38-m3-06-acceptance.md) |
+| 8:30–9:30 | 共享产物与 API 故障 | API A 停止后 API B 读取同一报告/预览；跨用户访问仍为 403，attempt 产物路径互不覆盖 | [M3-07 验收](sdd/39-m3-07-acceptance.md) |
+| 9:30–10:00 | 诚实说明验收边界 | 区分生产 LDD/GPU 单机证据与多实例协议桩证据；跨物理机存储、真实 GPU 多 Worker 和生产部署不纳入当前结论 | [当前交付事实](sdd/26-current-delivery-facts.md) |
+
+演示时每个技术结论按“故障或风险 → 保护机制 → 可观察证据 → 未覆盖边界”四步说明。M3-07 已纳入候选基线 `c6c0939`；演示时仍要明确同机协议桩、虚拟槽和真实 GPU/跨物理机边界。
 
 ## 讲清自己的贡献
 
@@ -142,8 +159,8 @@ Java 执行器 ──request.json──> Python 适配器 ──> VaB
 
 | 不要说 | 应该说 |
 | --- | --- |
-| 平台默认使用 RabbitMQ | 仓库默认 `db/api`，实例是否切换以运行时接口为准 |
-| Outbox 为 0 说明消息队列正常 | `db` 模式不写 Outbox，0 只是该模式的正常结果 |
+| 平台默认使用 RabbitMQ，所以一定在跑 | 仓库默认和标准脚本默认是 `rabbit`，但实例是否真的启用要看 `mode/role/workerConsumerStarted/workerOwned` 和 Broker 端口 |
+| Outbox 为 0 说明消息队列正常 | 显式 `db` 模式不写 Outbox，0 只是该模式的正常结果；默认 `rabbit` 模式下启动任务应产生 Outbox |
 | 已核验等于可执行 | 已核验是文件/统计通过；Tiny 可核验但当前 LDD 不支持 |
 | 数据统计都是实验结论 | 没有采集源的 ASR、GPU 利用率等不展示 |
 | RabbitMQ 保证只执行一次 | 至少一次投递，靠账本和任务身份收敛重复 |

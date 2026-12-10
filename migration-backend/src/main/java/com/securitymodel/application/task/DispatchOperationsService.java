@@ -10,6 +10,7 @@ import com.securitymodel.infrastructure.executor.AttemptProcessRegistry;
 import com.securitymodel.infrastructure.persistence.mapper.PreDefenseTaskMapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,6 +37,11 @@ public class DispatchOperationsService {
     private final GpuLeaseService gpuLeaseService;
     private final SchedulingReadinessGate readinessGate;
     private final ObjectProvider<WorkerConsumerLifecycle> consumerLifecycleProvider;
+    private final long executionTimeoutSeconds;
+    private final long consumptionClaimSeconds;
+    private final long brokerConsumerTimeoutSeconds;
+    private final long confirmTimeoutMs;
+    private final long requeueDelayMs;
 
     public DispatchOperationsService(
             CurrentUserService currentUserService,
@@ -49,7 +55,13 @@ public class DispatchOperationsService {
             WorkerOwnershipProbe ownershipProbe,
             GpuLeaseService gpuLeaseService,
             SchedulingReadinessGate readinessGate,
-            ObjectProvider<WorkerConsumerLifecycle> consumerLifecycleProvider) {
+            ObjectProvider<WorkerConsumerLifecycle> consumerLifecycleProvider,
+            @Value("${security-model.executor.python.timeout-seconds:3600}") long executionTimeoutSeconds,
+            @Value("${security-model.dispatch.worker.consumption-claim-seconds:300}") long consumptionClaimSeconds,
+            @Value("${security-model.dispatch.worker.broker-consumer-timeout-seconds:7200}")
+            long brokerConsumerTimeoutSeconds,
+            @Value("${security-model.dispatch.outbox.confirm-timeout-ms:5000}") long confirmTimeoutMs,
+            @Value("${security-model.dispatch.worker.requeue-delay-ms:1000}") long requeueDelayMs) {
         this.currentUserService = currentUserService;
         this.runtimePolicy = runtimePolicy;
         this.outboxService = outboxService;
@@ -62,6 +74,11 @@ public class DispatchOperationsService {
         this.gpuLeaseService = gpuLeaseService;
         this.readinessGate = readinessGate;
         this.consumerLifecycleProvider = consumerLifecycleProvider;
+        this.executionTimeoutSeconds = executionTimeoutSeconds;
+        this.consumptionClaimSeconds = consumptionClaimSeconds;
+        this.brokerConsumerTimeoutSeconds = brokerConsumerTimeoutSeconds;
+        this.confirmTimeoutMs = confirmTimeoutMs;
+        this.requeueDelayMs = requeueDelayMs;
     }
 
     public Map<String, Object> summary() {
@@ -82,6 +99,10 @@ public class DispatchOperationsService {
             result.put("oldestUnpublishedAt", oldest == null ? null : oldest.toString());
             result.put("oldestWaitSeconds", oldest == null ? 0
                     : Math.max(0, Duration.between(oldest, now).getSeconds()));
+            LocalDateTime oldestReady = outboxService.oldestReadyAt(now);
+            result.put("oldestReadyAt", oldestReady == null ? null : oldestReady.toString());
+            result.put("oldestReadyWaitSeconds", oldestReady == null ? 0
+                    : Math.max(0, Duration.between(oldestReady, now).getSeconds()));
             result.put("expiredConsumptionClaims", consumptionService.countExpiredProcessing(now));
             result.put("consumptionProcessing", consumptionService.countByStatus("processing"));
             result.put("consumptionRetry", consumptionService.countByStatus("retry"));
@@ -114,8 +135,28 @@ public class DispatchOperationsService {
         Long ownerConnectionId = ownershipProbe.ownerConnectionId();
         result.put("workerOwned", ownerConnectionId != null);
         result.put("workerOwnerConnectionId", ownerConnectionId);
+        result.put("timeBudget", timeBudget());
         result.put("gpuSlot", gpuSlot());
         return result;
+    }
+
+    /**
+     * Declared time budget for one delivery. The broker's consumer ACK timeout must stay
+     * above the executor timeout plus the persist/ACK window; otherwise RabbitMQ closes the
+     * channel while a healthy Python process is still running. The operator compares this
+     * block with the broker read-back recorded in the runbook.
+     */
+    private Map<String, Object> timeBudget() {
+        Map<String, Object> budget = new LinkedHashMap<>();
+        budget.put("executionTimeoutSeconds", executionTimeoutSeconds);
+        budget.put("consumptionClaimSeconds", consumptionClaimSeconds);
+        budget.put("brokerConsumerTimeoutSeconds", brokerConsumerTimeoutSeconds);
+        budget.put("ackSettleBudgetSeconds",
+                Math.max(0, brokerConsumerTimeoutSeconds - executionTimeoutSeconds));
+        budget.put("confirmTimeoutMs", confirmTimeoutMs);
+        budget.put("requeueDelayMs", requeueDelayMs);
+        budget.put("brokerCoversExecution", brokerConsumerTimeoutSeconds > executionTimeoutSeconds);
+        return budget;
     }
 
     /** Admin-only slot detail; the /summary endpoint keeps aggregate-only fields. */

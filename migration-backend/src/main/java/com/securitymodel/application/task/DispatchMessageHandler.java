@@ -39,12 +39,14 @@ public class DispatchMessageHandler {
     private final TaskDispatchCoordinator dispatchCoordinator;
     private final PreDefenseTaskMapper taskMapper;
     private final AttemptProcessRegistry processRegistry;
+    private final GpuLeaseService gpuLeaseService;
     private final DispatchTransport transport;
     private final ObjectMapper objectMapper;
     private final DispatchMetrics metrics;
     private final String workerId;
     private final int claimSeconds;
     private final int maxRetries;
+    private final int gpuBusyRetryDelaySeconds;
 
     public DispatchMessageHandler(
             DispatchRuntimePolicy runtimePolicy,
@@ -54,12 +56,15 @@ public class DispatchMessageHandler {
             TaskDispatchCoordinator dispatchCoordinator,
             PreDefenseTaskMapper taskMapper,
             AttemptProcessRegistry processRegistry,
+            GpuLeaseService gpuLeaseService,
             DispatchTransport transport,
             ObjectMapper objectMapper,
             DispatchMetrics metrics,
             @Value("${security-model.dispatch.worker.id:}") String configuredWorkerId,
             @Value("${security-model.dispatch.worker.consumption-claim-seconds:300}") int claimSeconds,
-            @Value("${security-model.dispatch.worker.max-retries:3}") int maxRetries) {
+            @Value("${security-model.dispatch.worker.max-retries:3}") int maxRetries,
+            @Value("${security-model.dispatch.worker.gpu-busy-retry-delay-seconds:0}")
+            int gpuBusyRetryDelaySeconds) {
         this.runtimePolicy = runtimePolicy;
         this.outboxService = outboxService;
         this.consumptionService = consumptionService;
@@ -67,6 +72,7 @@ public class DispatchMessageHandler {
         this.dispatchCoordinator = dispatchCoordinator;
         this.taskMapper = taskMapper;
         this.processRegistry = processRegistry;
+        this.gpuLeaseService = gpuLeaseService;
         this.transport = transport;
         this.objectMapper = objectMapper;
         this.metrics = metrics;
@@ -74,6 +80,7 @@ public class DispatchMessageHandler {
                 ? "worker-" + UUID.randomUUID() : configuredWorkerId;
         this.claimSeconds = claimSeconds;
         this.maxRetries = maxRetries;
+        this.gpuBusyRetryDelaySeconds = Math.max(0, Math.min(10, gpuBusyRetryDelaySeconds));
     }
 
     public Action handle(String payloadJson, int retryCount) {
@@ -92,10 +99,12 @@ public class DispatchMessageHandler {
             return Action.REJECT;
         }
         if (processRegistry.isLocallyAccepted(event.taskId(), event.runId(), event.attempt())) {
-            // The same JVM already owns a live execution for this attempt. ACK only this
-            // duplicate delivery: do not claim, do not write the original ledger terminal,
-            // and do not start a second Python. The original delivery still owns completion.
-            log.info("本地执行仍持有 attempt，重复投递直接 ACK: messageId={}, taskId={}, runId={}, attempt={}",
+            // The same JVM still owns a live execution for this attempt. ACK only this
+            // duplicate delivery: the original consumption ledger and its claim token must
+            // stay untouched until the real execution commits success/failure. Settling an
+            // expired claim here would misreport a still-running task as ledger success and
+            // prevent the original owner from recording a later failure or cancellation.
+            log.info("本地执行仍持有 attempt，重复投递仅 ACK: messageId={}, taskId={}, runId={}, attempt={}",
                     event.messageId(), event.taskId(), event.runId(), event.attempt());
             metrics.count(Event.DUPLICATE);
             return Action.ACK;
@@ -111,6 +120,8 @@ public class DispatchMessageHandler {
             return retryBrokerOnly(event, payloadJson, retryCount, "WORKER_DB_ERROR");
         }
         if (claim.state() == TaskDispatchConsumptionService.ClaimState.DUPLICATE) {
+            // The ledger is already terminal. ACK the duplicate as an audit-only delivery;
+            // no ledger rewrite is needed or safe.
             metrics.count(Event.DUPLICATE);
             return Action.ACK;
         }
@@ -154,8 +165,29 @@ public class DispatchMessageHandler {
             return terminal(event, claimToken, DispatchConsumption.OUTCOME_STALE,
                     "DISPATCH_INTENT_MISSING");
         }
-        if (TaskDispatchIntent.SUBMITTING.equals(intent.getStatus())
-                || TaskDispatchIntent.SUBMITTED.equals(intent.getStatus())
+        if (TaskDispatchIntent.SUBMITTING.equals(intent.getStatus())) {
+            if (processRegistry.isLocallyAccepted(event.taskId(), event.runId(), event.attempt())) {
+                return deferLocalAccepted(event, payloadJson, retryCount, claimToken);
+            }
+            // Cross-worker redelivery while the original Worker may still be executing. The
+            // run's GPU lease is the durable "still alive" signal: defer settlement with the
+            // same retryCount (no implicit retry round) instead of converging to failure while
+            // the trusted Python result has not been produced yet.
+            if (gpuLeaseService.isExecutionOwnedByLiveWorker(event.taskId(), event.runId(),
+                    LocalDateTime.now())) {
+                return deferRemoteExecution(event, payloadJson, retryCount, claimToken);
+            }
+            // Unreleased lease row without a live owner: the holder stopped heartbeating but
+            // never proved its Python exited. Quarantine the slot before converging so a later
+            // message cannot start the same attempt on another slot.
+            gpuLeaseService.quarantineUnprovenRun(event.taskId(), event.runId(),
+                    "EXECUTION_UNPROVEN");
+            dispatchCoordinator.failAndAbandonWorkerAttempt(event.taskId(), event.runId(), event.attempt(),
+                    "DISPATCH_UNCERTAIN_RECOVERY",
+                    "消费重投时无本地执行归属，无法确认执行结果，按失败收敛并请用户重试");
+            return settle(event, claimToken, taskMapper.selectById(event.taskId()), "DISPATCH_UNCERTAIN_RECOVERY");
+        }
+        if (TaskDispatchIntent.SUBMITTED.equals(intent.getStatus())
                 || TaskDispatchIntent.ABANDONED.equals(intent.getStatus())) {
             if (processRegistry.isLocallyAccepted(event.taskId(), event.runId(), event.attempt())) {
                 return deferLocalAccepted(event, payloadJson, retryCount, claimToken);
@@ -177,7 +209,8 @@ public class DispatchMessageHandler {
             case TERMINAL:
                 return settle(event, claimToken, taskMapper.selectById(event.taskId()), "DISPATCH_UNCERTAIN");
             case BUSY:
-                return retry(event, payloadJson, retryCount, claimToken, "GPU_BUSY");
+                return retry(event, payloadJson, retryCount, claimToken, "GPU_BUSY",
+                        gpuBusyRetryDelaySeconds);
             case STALE:
                 return settle(event, claimToken, taskMapper.selectById(event.taskId()), "DISPATCH_STALE");
             case UNCERTAIN:
@@ -223,8 +256,29 @@ public class DispatchMessageHandler {
                 () -> transport.publishRetryAfter(event, payloadJson, retryCount, 120));
     }
 
+    private Action deferRemoteExecution(DispatchEvent event, String payloadJson, int retryCount,
+                                        String claimToken) {
+        boolean released;
+        try {
+            released = consumptionService.releaseForRetry(event.messageId(), claimToken,
+                    "DISPATCH_EXECUTION_ALIVE_REMOTE", LocalDateTime.now());
+        } catch (DataAccessException exception) {
+            return retryBrokerOnly(event, payloadJson, retryCount, "WORKER_DB_ERROR");
+        }
+        if (!released) {
+            return Action.ACK;
+        }
+        return publishDelayed(event, "DISPATCH_EXECUTION_ALIVE_REMOTE",
+                () -> transport.publishRetryAfter(event, payloadJson, retryCount, 120));
+    }
+
     private Action retry(DispatchEvent event, String payloadJson, int retryCount,
                          String claimToken, String code) {
+        return retry(event, payloadJson, retryCount, claimToken, code, 0);
+    }
+
+    private Action retry(DispatchEvent event, String payloadJson, int retryCount,
+                         String claimToken, String code, int delaySeconds) {
         if (retryCount >= maxRetries) {
             try {
                 // Converge the task and its dispatch intent first. The consumption ledger
@@ -272,8 +326,13 @@ public class DispatchMessageHandler {
             // ACK the stale delivery instead of hot-looping it.
             return Action.ACK;
         }
-        return publishDelayed(event, code,
-                () -> transport.publishRetry(event, payloadJson, retryCount + 1));
+        return publishDelayed(event, code, () -> {
+            if (delaySeconds > 0) {
+                transport.publishRetryAfter(event, payloadJson, retryCount + 1, delaySeconds);
+            } else {
+                transport.publishRetry(event, payloadJson, retryCount + 1);
+            }
+        });
     }
 
     private Action retryBrokerOnly(DispatchEvent event, String payloadJson, int retryCount,

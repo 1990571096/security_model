@@ -58,7 +58,7 @@ class RequestIdempotencyServiceTest {
                         () -> new IdempotencyResult(200, objectMapper.createObjectNode())));
 
         assertEquals("REQUEST_REQUIRES_RECONCILIATION", exception.getCode());
-        verify(store, never()).delete(any());
+        verify(store, never()).deleteProcessing(any());
     }
 
     @Test
@@ -105,7 +105,7 @@ class RequestIdempotencyServiceTest {
 
         assertEquals(200, result.status());
         verify(store).markSucceeded(eq(11L), eq(200), any(), eq(5L), any());
-        verify(store, never()).delete(any());
+        verify(store, never()).deleteProcessing(any());
     }
 
     @Test
@@ -124,7 +124,7 @@ class RequestIdempotencyServiceTest {
                 "task.start", "k1", Map.of("taskId", 5L), 5L,
                 () -> { throw new TaskCommandException("GPU_BUSY"); }));
 
-        verify(store).delete(12L);
+        verify(store).deleteProcessing(12L);
     }
 
     @Test

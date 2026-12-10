@@ -74,6 +74,15 @@ public class RabbitDispatchConfiguration {
     }
 
     @Bean
+    public Queue dispatchRetry1sQueue(
+            @Value("${security-model.dispatch.rabbit.retry-queue-prefix:security-model.dispatch.retry.}")
+            String prefix,
+            @Value("${security-model.dispatch.rabbit.exchange:security-model.dispatch}") String exchange,
+            @Value("${security-model.dispatch.rabbit.routing-key:task.dispatch}") String routingKey) {
+        return retryQueue(prefix + "1s", 1_000, exchange, routingKey);
+    }
+
+    @Bean
     public Queue dispatchRetry5sQueue(
             @Value("${security-model.dispatch.rabbit.retry-queue-prefix:security-model.dispatch.retry.}")
             String prefix,

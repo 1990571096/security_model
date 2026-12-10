@@ -202,13 +202,64 @@ public class GpuLeaseService {
                 LocalDateTime.now());
     }
 
+    /**
+     * Any slot still naming this run as owner, released or not distinguished by the caller.
+     * Used as the "execution already exists" gate before an attempt is started again.
+     */
+    public List<GpuLease> findUnreleasedByRun(Long taskId, String runId) {
+        if (taskId == null || !StringUtils.hasText(runId)) {
+            return List.of();
+        }
+        return mapper.findUnreleasedByRun(taskId, runId);
+    }
+
+    /**
+     * Quarantines every slot that still names this run. Called when an attempt turns out to have
+     * an unreleased lease: TTL expiry proves only that heartbeats stopped, so the slot must stay
+     * isolated until a probe confirms the process tree is gone.
+     */
+    public int quarantineUnprovenRun(Long taskId, String runId, String reason) {
+        if (taskId == null || !StringUtils.hasText(runId)) {
+            return 0;
+        }
+        return mapper.blockByRun(taskId, runId,
+                StringUtils.hasText(reason) ? reason : "EXECUTION_UNPROVEN", LocalDateTime.now());
+    }
+
     /** Quarantined slots, re-probed by {@code GpuLeaseBlockedProbe}. */
     public List<GpuLease> findBlocked() {
         return mapper.findBlocked();
     }
 
+    /**
+     * A row that already carries {@code released_at} owns no execution, so a leftover quarantine
+     * marker on it must not keep the dispatch gate closed or the slot unusable.
+     */
+    public int clearReleasedBlock(String slotId) {
+        if (!StringUtils.hasText(slotId)) {
+            return 0;
+        }
+        return mapper.unblockReleased(slotId);
+    }
+
     public List<GpuLease> findActive() {
         return mapper.findActive(LocalDateTime.now());
+    }
+
+    /**
+     * Cross-worker "is the original execution still alive" signal. A lease counts as a live
+     * owner only while it is un-released and unexpired (the heartbeat keeps {@code expires_at}
+     * ahead of now). Two Workers never share a slot, so an active lease for this exact run on
+     * any slot means the original Worker's Python may still be running and must not be
+     * duplicated or settled by a remote redelivery.
+     */
+    public boolean isExecutionOwnedByLiveWorker(Long taskId, String runId, LocalDateTime now) {
+        if (taskId == null || !StringUtils.hasText(runId)) {
+            return false;
+        }
+        return mapper.findActive(now).stream()
+                .anyMatch(lease -> taskId.equals(lease.getTaskId())
+                        && runId.equals(lease.getRunId()));
     }
 
     /**

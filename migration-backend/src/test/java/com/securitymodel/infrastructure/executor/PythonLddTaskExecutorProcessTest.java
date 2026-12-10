@@ -10,14 +10,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -46,6 +52,87 @@ class PythonLddTaskExecutorProcessTest {
         assertFalse(configured(workspace, workspace.toString(), "python", "missing.py"));
         assertFalse(configured(workspace, workspace.toString(),
                 workspace.resolve("missing-interpreter").toString(), script.toString()));
+    }
+
+    @Test
+    void sharedArtifactPublicationRewritesPathsAndExcludesWorkerPrivateFiles(@TempDir Path workspace)
+            throws Exception {
+        Path localWorkspace = Files.createDirectories(workspace.resolve("worker-local"));
+        Path sharedRoot = Files.createDirectories(workspace.resolve("shared"));
+        Path script = Files.writeString(localWorkspace.resolve("stub.py"), "");
+        ExecutionFingerprintService fingerprint = new ExecutionFingerprintService(objectMapper,
+                localWorkspace.toString(), "python", script.toString(), false, 1024);
+        PythonLddTaskExecutor executor = new PythonLddTaskExecutor(taskMapper, objectMapper, fingerprint,
+                leaseService, new ExecutorArtifactPolicy(objectMapper, 1024),
+                new AttemptProcessRegistry(objectMapper, localWorkspace.toString()),
+                new ExecutorProcessGuard(objectMapper), mock(TaskRuntimeMetrics.class),
+                "python", script.toString(), 1);
+        var sharedRootField = PythonLddTaskExecutor.class.getDeclaredField("sharedArtifactRoot");
+        sharedRootField.setAccessible(true);
+        sharedRootField.set(executor, sharedRoot.toString());
+
+        DefenseTaskRequest request = request(73L, "shared-run-73");
+        Method createContext = PythonLddTaskExecutor.class.getDeclaredMethod(
+                "createContext", DefenseTaskRequest.class);
+        createContext.setAccessible(true);
+        Object context = createContext.invoke(executor, request);
+        var taskDirField = context.getClass().getDeclaredField("taskDir");
+        taskDirField.setAccessible(true);
+        Path taskDir = (Path) taskDirField.get(context);
+        Path preview = Files.writeString(taskDir.resolve("preview.png"), "preview");
+        Files.writeString(taskDir.resolve("stdout.log"), "worker output");
+        Files.writeString(taskDir.resolve("request.json"), "private request");
+        Files.writeString(taskDir.resolve("progress.json"), "private progress");
+        Files.writeString(taskDir.resolve("process.json"), "private process");
+        Files.writeString(taskDir.resolve("python-children.json"), "private children");
+        Files.writeString(taskDir.resolve("result.json"), "private result");
+        Files.writeString(taskDir.resolve(".staging.tmp"), "private staging");
+
+        var result = objectMapper.createObjectNode();
+        var artifacts = result.putObject("artifacts");
+        artifacts.put("path", taskDir.toString());
+        artifacts.put("preview", preview.toString());
+        artifacts.put("workerId", "worker-1");
+
+        Method publish = PythonLddTaskExecutor.class.getDeclaredMethod(
+                "publishSharedArtifacts", DefenseTaskRequest.class, context.getClass(), String.class);
+        publish.setAccessible(true);
+        Path runRoot = sharedRoot.resolve("task-" + request.getTaskId())
+                .resolve(request.getRunId()).toAbsolutePath().normalize();
+        Files.createDirectories(runRoot);
+        Path publicationLock = runRoot.resolve(
+                ".attempt-" + request.getAttempt() + ".publishing.lock");
+        try (FileChannel channel = FileChannel.open(publicationLock,
+                StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+             var heldLock = channel.lock()) {
+            InvocationTargetException inProgress = assertThrows(InvocationTargetException.class,
+                    () -> publish.invoke(executor, request, context, result.toString()));
+            assertTrue(inProgress.getCause() instanceof IOException,
+                    "a concurrent publisher must not write into the same attempt");
+            assertFalse(Files.exists(runRoot.resolve("attempt-" + request.getAttempt())),
+                    "a rejected publisher must not expose a partial attempt");
+        }
+
+        // A process crash releases the OS lock but leaves its lock file behind. A later
+        // publisher must recover without deleting a file another publisher may be using.
+        String publishedJson = (String) publish.invoke(executor, request, context, result.toString());
+        var publishedArtifacts = objectMapper.readTree(publishedJson).path("artifacts");
+        Path publishedDir = Path.of(publishedArtifacts.path("path").asText());
+
+        assertEquals("shared-filesystem", publishedArtifacts.path("storage").asText());
+        assertEquals(publishedDir.resolve("preview.png").toString(),
+                publishedArtifacts.path("preview").asText());
+        assertEquals("worker-1", publishedArtifacts.path("workerId").asText());
+        assertTrue(Files.isRegularFile(publishedDir.resolve("preview.png")));
+        assertEquals("worker output", Files.readString(publishedDir.resolve("stdout.log")));
+        for (String privateName : new String[]{"request.json", "progress.json", "process.json",
+                "python-children.json", "result.json", ".staging.tmp"}) {
+            assertFalse(Files.exists(publishedDir.resolve(privateName)), privateName + " must stay local");
+        }
+        InvocationTargetException duplicate = assertThrows(InvocationTargetException.class,
+                () -> publish.invoke(executor, request, context, result.toString()));
+        assertTrue(duplicate.getCause() instanceof IOException,
+                "a second publication must not overwrite an existing attempt");
     }
 
     private boolean configured(Path workspace, String registryWorkspace, String interpreter, String script) {

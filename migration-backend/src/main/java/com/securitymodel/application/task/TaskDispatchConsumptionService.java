@@ -18,9 +18,12 @@ public class TaskDispatchConsumptionService {
     }
 
     private final DispatchConsumptionMapper mapper;
+    private final GpuLeaseService gpuLeaseService;
 
-    public TaskDispatchConsumptionService(DispatchConsumptionMapper mapper) {
+    public TaskDispatchConsumptionService(DispatchConsumptionMapper mapper,
+                                          GpuLeaseService gpuLeaseService) {
         this.mapper = mapper;
+        this.gpuLeaseService = gpuLeaseService;
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -40,6 +43,12 @@ public class TaskDispatchConsumptionService {
             }
             if (!DispatchConsumption.RETRY.equals(existing.getStatus())
                     && existing.getClaimUntil() != null && existing.getClaimUntil().isAfter(now)) {
+                return new Claim(ClaimState.IN_PROGRESS, null, existing);
+            }
+            // The claim has expired (or was released for retry), but a long task can outlive
+            // its claim TTL. Reclaiming here would steal the live owner's claim token, so it
+            // could never settle its own ledger. Defer to the original execution instead.
+            if (gpuLeaseService.isExecutionOwnedByLiveWorker(event.taskId(), event.runId(), now)) {
                 return new Claim(ClaimState.IN_PROGRESS, null, existing);
             }
             int reclaimed = mapper.reclaimExpired(event.messageId(), workerId, workerId,

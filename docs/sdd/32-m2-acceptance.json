@@ -1,0 +1,682 @@
+{
+  "schemaVersion": 1,
+  "phase": "M2",
+  "generatedAt": "2026-12-08T12:46:17+08:00",
+  "branch": "feature/r3-dispatch-idempotency",
+  "baselineM1Sha": "2e4b7dac4237b11f3e093244a47d12c0d251d270",
+  "gitSha": "bd39ca8",
+  "reviewRound": 6,
+  "stageOutcome": "accepted",
+  "topology": {
+    "loadBalancer": "127.0.0.1:31080",
+    "apiA": "127.0.0.1:31081",
+    "apiB": "127.0.0.1:31082",
+    "worker": "127.0.0.1:31083",
+    "schema": "security_model_r4_m2_20261207",
+    "vhost": "/",
+    "rabbit": "127.0.0.1:5673"
+  },
+  "reviewFixes": [
+    {
+      "id": "P1-database-target-and-guard",
+      "summary": "R4.PrepareDatabase.ps1 is now a wrapper over InitializeSecurityModelDatabase.ps1; both reuse sys_dev_init_marker and receive the same host, port and user as the application.",
+      "evidence": [
+        "scripts/r4/R4.PrepareDatabase.ps1",
+        "scripts/dev/InitializeSecurityModelDatabase.ps1",
+        "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1",
+        "tmp/m2-init-port3307.log"
+      ],
+      "observed": {
+        "nonEmptySchemaRefusedByBothEntrypoints": true,
+        "sentinelRowsUnchanged": 2,
+        "wrongPortRejected": 33999,
+        "freshSchemaTables": 52,
+        "freshSchemaMarker": 1,
+        "nonDefaultPort": 3307
+      }
+    },
+    {
+      "id": "P1-export-lease-and-artifact-isolation",
+      "summary": "Each claim writes to export-<id>-<token8>; a heartbeat renews the lease, losing it kills the child tree, and only the current token may mark success or publish the ZIP.",
+      "evidence": [
+        "tmp/m2-05-lease-recovery.json",
+        "tmp/m2-05-lease-recovery.zip",
+        "migration-backend/src/test/java/com/securitymodel/application/export/CleanSubsetExportExecutorTest.java",
+        "migration-backend/src/test/java/com/securitymodel/application/task/MySqlTaskPersistenceIT.java"
+      ],
+      "observed": {
+        "exportId": 6,
+        "leaseSeconds": 15,
+        "recoveryIntervalMs": 3000,
+        "apiAKilledAt": "2026-12-07T17:19:37.814+08:00",
+        "apiBRecoveredAt": "2026-12-07T17:19:49.112+08:00",
+        "recoverySeconds": 11.433,
+        "recoveredStatus": "failed",
+        "recoveredErrorCode": "EXPORT_INTERRUPTED",
+        "retryStatus": "success",
+        "retryZipSha256": "65763fbc51de44cb704cc6d03d2ca89cd4b79518afdab9089d74dbd18d3f1089",
+        "retryZipBytes": 150393998,
+        "staleExecutionPublishedZip": false
+      }
+    },
+    {
+      "id": "P2-startup-rollback",
+      "summary": "A failed M2 start kills the LB and already-started processes, archives the failed state root, and leaves the same state root directly retryable.",
+      "evidence": [
+        "tmp/m2-start-failure-rollback.json",
+        "scripts/dev/Test-M2StartFailureRollback.ps1"
+      ],
+      "observed": {
+        "apiBPortOccupied": {
+          "blockedPort": 31282,
+          "exitCode": 1,
+          "rollback": "ok"
+        },
+        "sameStateRootRetry": "allowed until jar validation",
+        "lbPortOccupied": {
+          "blockedPort": 31280,
+          "exitCode": 1,
+          "rollback": "ok"
+        },
+        "scriptExitCode": 0
+      }
+    },
+    {
+      "id": "P1-quota-lock-contention",
+      "summary": "Quota reservation locks global and the user row before inserting the reservation and incrementing counters; bounded lock-wait retries happen before any counter write, so no savepoint is needed. Lock waits map to TASK_QUOTA_BUSY/429; deadlocks are classified outside the transaction and map to TASK_QUOTA_BUSY/503.",
+      "evidence": [
+        "migration-backend/src/main/java/com/securitymodel/application/task/TaskQuotaLedger.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/PreDefenseTaskCommandService.java",
+        "scripts/dev/m2_02_quota_stress.py",
+        "scripts/dev/m2_02_quota_busy.py",
+        "tmp/m2-02-quota-stress.json",
+        "tmp/m2-02-quota-busy.json"
+      ],
+      "observed": {
+        "accepted": 4,
+        "rejected": 16,
+        "rejectCodes": {
+          "TASK_QUOTA_EXCEEDED": 12,
+          "TASK_USER_QUOTA_EXCEEDED": 4
+        },
+        "maxLatencyMs": 393.6,
+        "clientTimeouts": 0,
+        "internalErrors": 0,
+        "global": 4,
+        "user1": 2,
+        "user4": 2,
+        "failedTaskResidue": 0,
+        "busyProbeStatus": 429,
+        "busyProbeCode": "TASK_QUOTA_BUSY",
+        "busyProbeLatencyMs": 3310.7,
+        "busyProbeTaskStatus": "pending",
+        "capacityAfterCancel": 0,
+        "reservedAfterCancel": 0,
+        "poolMaximumSize": 24
+      }
+    },
+    {
+      "id": "P1-ci-cancel-test-sync",
+      "summary": "The cancellation test waits for a valid python-children.json before canceling; each R3 case also clears its quota reservation and resets reserved_count so earlier cases cannot starve later starts.",
+      "evidence": [
+        "migration-backend/src/test/java/com/securitymodel/application/task/R3ProductionExecutorChainIT.java",
+        "tmp/m2-cancel-it-fixed-1.log",
+        "tmp/m2-cancel-it-fixed-5.log",
+        "tmp/m2-r3-class-1.log",
+        "tmp/m2-r3-class-3.log",
+        "tmp/m2-full-verify9.log"
+      ],
+      "observed": {
+        "singleTestRepeats": 5,
+        "singleTestPassed": 5,
+        "fullClassRepeats": 3,
+        "fullClassPassed": 3,
+        "fullClassTestsPerRun": 5,
+        "fullUnitTests": 403,
+        "fullIntegrationTests": 146,
+        "failures": 0,
+        "errors": 0,
+        "skipped": 0
+      }
+    },
+    {
+      "id": "P1-real-innodb-deadlock",
+      "summary": "Removed nested TransactionTemplate/savepoint from TaskQuotaLedger. The request transaction holds the task row while waiting on global; MySQL chooses it as the deadlock victim and rolls back the whole transaction. The original 1213 is classified after the transaction boundary and returned as 503 TASK_QUOTA_BUSY.",
+      "evidence": [
+        "migration-backend/src/main/java/com/securitymodel/application/task/TaskQuotaLedger.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/TransientDatabaseFailure.java",
+        "scripts/dev/m2_02_deadlock.py",
+        "tmp/m2-02-deadlock.json"
+      ],
+      "observed": {
+        "taskId": "2130140336615903233",
+        "deadlockVictim": "request",
+        "innodbRollback": "WE ROLL BACK TRANSACTION (1)",
+        "httpStatus": 503,
+        "httpCode": "TASK_QUOTA_BUSY",
+        "latencyMs": 2475.7,
+        "taskBefore": {
+          "status": "pending",
+          "runId": "",
+          "attempt": 0
+        },
+        "taskAfter": {
+          "status": "pending",
+          "runId": "",
+          "attempt": 0
+        },
+        "dispatchAfter": {
+          "sys_task_dispatch_intent": 0,
+          "sys_dispatch_outbox": 0,
+          "sys_task_quota_reservation": 0,
+          "sys_gpu_lease": 0
+        },
+        "capacityAfter": {
+          "global": 0,
+          "user:1": 0,
+          "user:4": 0
+        },
+        "idempotencyAfter": 0,
+        "replayStatus": 200,
+        "replayRunId": "fdffe6e4-6613-4b2f-bd37-d89dab4ca11e",
+        "replayAttempt": 1,
+        "replayDispatch": {
+          "sys_task_dispatch_intent": 1,
+          "sys_dispatch_outbox": 1,
+          "sys_task_quota_reservation": 1,
+          "sys_gpu_lease": 0
+        },
+        "replayIdempotencyStatus": "succeeded"
+      }
+    },
+    {
+      "id": "P1-transaction-start-pool-exhaustion",
+      "summary": "The probe now proves the failure occurs while opening the business transaction, not during authentication or idempotency lookup. It polls the target operation's claim, takes the global row lock, occupies the only pool connection with a holder, and checks the target's stage log plus Hikari exception. start/retry are queried with their own operation and must leave zero claim rows before replay.",
+      "evidence": [
+        "migration-backend/src/main/java/com/securitymodel/application/task/RequestIdempotencyService.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/BusinessTransactionStartException.java",
+        "migration-backend/src/main/java/com/securitymodel/interfaces/web/PreDefenseTaskController.java",
+        "migration-backend/src/test/java/com/securitymodel/application/task/TransientDatabaseFailureTest.java",
+        "scripts/dev/m2_02_pool_exhaustion.py",
+        "tmp/m2-02-pool-exhaustion.json"
+      ],
+      "observed": {
+        "poolMaximumSize": 1,
+        "connectionTimeoutMs": 1500,
+        "preBusinessDelayMs": 1500,
+        "startTaskId": "2130148568919027713",
+        "startStatus": 503,
+        "startCode": "TASK_QUOTA_BUSY",
+        "startLatencyMs": 3832.3,
+        "startStageMarker": true,
+        "startStageException": "Could not open JDBC Connection",
+        "startTaskUnchanged": true,
+        "startDispatchUnchanged": true,
+        "startClaimAfterFailure": 0,
+        "startReplayStatus": 200,
+        "startReplayAttempt": 1,
+        "startReplayAddedRows": 1,
+        "startReplayIdempotencyRows": 1,
+        "startReplayIdempotencyStatus": "succeeded",
+        "retryTaskId": "2130148620546715649",
+        "retryStatus": 503,
+        "retryCode": "TASK_QUOTA_BUSY",
+        "retryLatencyMs": 3858.9,
+        "retryStageMarker": true,
+        "retryStageException": "Could not open JDBC Connection",
+        "retryTaskUnchanged": true,
+        "retryDispatchUnchanged": true,
+        "retryClaimAfterFailure": 0,
+        "retryReplayStatus": 200,
+        "retryReplayAttempt": 2,
+        "retryReplayAddedRows": 1,
+        "retryReplayIdempotencyRows": 1,
+        "retryReplayIdempotencyStatus": "succeeded",
+        "capacityAfter": {
+          "global": 0,
+          "user:1": 0,
+          "user:4": 0
+        },
+        "internalErrors": 0,
+        "clientTimeouts": 0
+      }
+    },
+    {
+      "id": "P1-commit-ack-unknown-outcome",
+      "summary": "The idempotency cleanup only deletes a claim while it is still processing. A commit whose acknowledgement is lost leaves the already committed succeeded row untouched; the next same-key request returns the stored response instead of creating another run. A local MySQL proxy forwards COMMIT but drops its server response to reproduce this outcome.",
+      "evidence": [
+        "migration-backend/src/main/java/com/securitymodel/application/task/RequestIdempotencyMapper.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/IdempotencyRecordStore.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/RequestIdempotencyService.java",
+        "migration-backend/src/main/java/com/securitymodel/application/task/TransientDatabaseFailure.java",
+        "migration-backend/src/test/java/com/securitymodel/application/task/MySqlTaskPersistenceIT.java",
+        "scripts/dev/m2_02_commit_ack_proxy.py",
+        "scripts/dev/m2_02_commit_ack.py",
+        "tmp/m2-02-commit-ack.json"
+      ],
+      "observed": {
+        "taskId": "2130148025966292993",
+        "targetStatus": 503,
+        "targetCode": "TASK_QUOTA_BUSY",
+        "targetLatencyMs": 1502.0,
+        "databaseCommitted": true,
+        "taskStatusAfter": "running",
+        "runId": "447c8db8-3862-452e-bc39-eada296c675f",
+        "attempt": 1,
+        "idempotencyRowsAfter": 1,
+        "idempotencyStatusAfter": "succeeded",
+        "storedResponseCode": 200,
+        "replayStatus": 200,
+        "replayRunUnchanged": true,
+        "replayAttemptUnchanged": true,
+        "replayDispatchRows": {
+          "sys_task_dispatch_intent": 1,
+          "sys_dispatch_outbox": 1,
+          "sys_task_quota_reservation": 1,
+          "sys_gpu_lease": 0
+        },
+        "replayIdempotencyRows": 1,
+        "replayIdempotencyStatus": "succeeded"
+      }
+    }
+  ],
+  "checks": [
+    {
+      "checkId": "M2-01",
+      "outcome": "passed",
+      "observed": {
+        "concurrentSameKeyCreate": 20,
+        "status201": 20,
+        "taskId": "2129840713078722562",
+        "instances": [
+          "api-a",
+          "api-b"
+        ],
+        "sameKeyDifferentBody": 409,
+        "sameKeyDifferentUser": 201,
+        "unauthenticated": 401,
+        "replay": 201,
+        "concurrentStartSameKey": 20,
+        "concurrentStartStatus200": 20,
+        "concurrentRetrySameKey": 20,
+        "concurrentRetryStatus200": 20,
+        "unauthorizedStart": 403,
+        "extraTaskId": "2129869424490471425",
+        "extraRetryTaskId": "2129849735643189249",
+        "perRunRows": {
+          "intent": 1,
+          "outbox": 1,
+          "reservation": 1
+        }
+      },
+      "assertions": [
+        "concurrent same-key requests produce one business result",
+        "different users do not share an idempotency key",
+        "concurrent start and retry create one intent, one outbox and one reservation for the current run",
+        "unauthorized start has no side effect"
+      ],
+      "evidence": [
+        "tmp/m2-01-acceptance2.json",
+        "tmp/m2-01-02-extra.json",
+        "scripts/dev/m2_01_acceptance.py",
+        "scripts/dev/m2_m1_extra_probe.py"
+      ]
+    },
+    {
+      "checkId": "M2-02",
+      "outcome": "passed",
+      "observed": {
+        "accepted": 4,
+        "rejected": 16,
+        "rejectCodes": {
+          "TASK_QUOTA_EXCEEDED": 12,
+          "TASK_USER_QUOTA_EXCEEDED": 4
+        },
+        "maxLatencyMs": 393.6,
+        "clientTimeouts": 0,
+        "internalErrors": 0,
+        "global": 4,
+        "user1": 2,
+        "user4": 2,
+        "reservedByOwner": {
+          "1": 2,
+          "4": 2
+        },
+        "failedTaskStates": "pending with no current_run_id",
+        "failedTaskResidue": {
+          "sys_task_dispatch_intent": 0,
+          "sys_dispatch_outbox": 0,
+          "sys_task_quota_reservation": 0,
+          "sys_gpu_lease": 0
+        },
+        "busyProbe": {
+          "status": 429,
+          "code": "TASK_QUOTA_BUSY",
+          "latencyMs": 3310.7,
+          "taskStatus": "pending",
+          "residue": 0,
+          "capacity": 0
+        },
+        "afterCancelGlobal": 0,
+        "afterCancelUser1": 0,
+        "afterCancelUser4": 0,
+        "reservedAfterCancel": 0,
+        "historicalBaseline": {
+          "configuration": "global 4 / per-user 3",
+          "accepted": 4,
+          "quotaExceeded": 15,
+          "userQuotaExceeded": 1,
+          "global": 4,
+          "user1": 3,
+          "user4": 1
+        },
+        "deadlockProbe": {
+          "status": 503,
+          "code": "TASK_QUOTA_BUSY",
+          "latencyMs": 2475.7,
+          "victim": "request",
+          "taskStatus": "pending",
+          "residue": 0,
+          "capacity": 0,
+          "replayDispatchSets": 1
+        },
+        "poolExhaustionProbe": {
+          "poolMaximumSize": 1,
+          "start": {
+            "status": 503,
+            "code": "TASK_QUOTA_BUSY",
+            "latencyMs": 3832.3
+          },
+          "retry": {
+            "status": 503,
+            "code": "TASK_QUOTA_BUSY",
+            "latencyMs": 3858.9
+          },
+          "stage": "business-transaction-start",
+          "taskStateUnchanged": true,
+          "claimAfterFailure": 0,
+          "residue": 0,
+          "replayDispatchSets": 1,
+          "replayIdempotencyRows": 1,
+          "internalErrors": 0,
+          "clientTimeouts": 0
+        },
+        "poolMaximumSize": 24,
+        "commitAckProbe": {
+          "targetStatus": 503,
+          "targetCode": "TASK_QUOTA_BUSY",
+          "targetLatencyMs": 1502.0,
+          "databaseCommitted": true,
+          "taskStatus": "running",
+          "idempotencyStatus": "succeeded",
+          "storedResponseCode": 200,
+          "replayStatus": 200,
+          "replayDispatchSets": 1
+        }
+      },
+      "assertions": [
+        "cross-instance start never exceeds global or per-user limits",
+        "all rejected starts return a stable quota or busy code within the contract time",
+        "no client timeout or INTERNAL_ERROR occurs in the 20-way start storm",
+        "failed starts leave no task, intent, outbox, reservation or GPU-lease residue",
+        "a real InnoDB deadlock returns HTTP 503 TASK_QUOTA_BUSY with no residue",
+        "transaction-start pool exhaustion returns HTTP 503 TASK_QUOTA_BUSY and leaves zero claim rows",
+        "a lost commit acknowledgement never deletes a succeeded idempotency row",
+        "same-key replay after an unknown commit returns the stored response without another run",
+        "cancel releases exactly once and returns capacity to zero"
+      ],
+      "evidence": [
+        "tmp/m2-02-quota-stress.json",
+        "tmp/m2-02-quota-busy.json",
+        "tmp/m2-02-deadlock.json",
+        "tmp/m2-02-pool-exhaustion.json",
+        "tmp/m2-02-commit-ack.json",
+        "tmp/m2-01-02-cancel.json",
+        "scripts/dev/m2_02_quota_stress.py",
+        "scripts/dev/m2_02_quota_busy.py",
+        "scripts/dev/m2_02_deadlock.py",
+        "scripts/dev/m2_02_pool_exhaustion.py",
+        "scripts/dev/m2_02_commit_ack_proxy.py",
+        "scripts/dev/m2_02_commit_ack.py"
+      ]
+    },
+    {
+      "checkId": "M2-03",
+      "outcome": "passed",
+      "observed": {
+        "createClientDropSeconds": 1.505,
+        "createReplayStatus": 201,
+        "createTaskId": "2129870167565959170",
+        "startClientDropSeconds": 1.507,
+        "startReplayStatus": 200,
+        "taskRowsWithSameName": 1,
+        "runId": "0f283f57-c568-4061-bba3-396efc978f25",
+        "attempt": 1,
+        "idempotencyRows": {
+          "task.create": 1,
+          "task.start": 1
+        },
+        "runRows": {
+          "intent": 1,
+          "outbox": 1,
+          "reservation": 1
+        }
+      },
+      "assertions": [
+        "response loss after commit is recovered by replay on the other API",
+        "no duplicate task, quota or outbox rows"
+      ],
+      "evidence": [
+        "tmp/m2-03-response-loss.json",
+        "scripts/dev/m2_03_response_loss.py"
+      ]
+    },
+    {
+      "checkId": "M2-04",
+      "outcome": "passed",
+      "observed": {
+        "taskId": "2129873756875182082",
+        "runId": "d8f71cbd-728c-4566-8e37-353f3ea36940",
+        "pythonExecutions": 1,
+        "outboxId": 26,
+        "claimUntilSeconds": 65,
+        "apiAKilledAt": "2026-12-07T17:41:07.54+08:00",
+        "relayHolderBefore": "relay-b7b426f8-2563-42f5-8717-19233d01c928",
+        "relayGenerationAfter": 26,
+        "republishedAt": "2026-12-07T17:42:18.167+08:00",
+        "republishSeconds": 71.17,
+        "outboxStatusAfter": "published",
+        "publishAttemptsAfter": 2,
+        "consumptionTerminalRows": 1,
+        "duplicateDeliveryReexecuted": false
+      },
+      "assertions": [
+        "only one Relay holder may claim Outbox",
+        "a killed holder is replaced after lease expiry within 90 seconds",
+        "a duplicate delivery is ACKed from the terminal ledger without executing Python again"
+      ],
+      "evidence": [
+        "tmp/m2-04-duplicate-final.json",
+        "tmp/m2-04-duplicate-setup.json",
+        "tmp/m2-04-duplicate-convergence.json",
+        "tmp/m2-task-executions.log"
+      ]
+    },
+    {
+      "checkId": "M2-05",
+      "outcome": "passed",
+      "observed": {
+        "normalExportId": 3,
+        "normalZipSha256": "996483053f336595adcadba2e289e23fa02d335d136d60f06231bd4f779930ee",
+        "aAndBDownloadEqual": true,
+        "unauthorizedDownload": 403,
+        "recoveryExportId": 6,
+        "apiAKilledAt": "2026-12-07T17:19:37.814+08:00",
+        "recoveryAt": "2026-12-07T17:19:49.112+08:00",
+        "recoverySeconds": 11.433,
+        "recoveredStatus": "failed",
+        "recoveredErrorCode": "EXPORT_INTERRUPTED",
+        "retryStatus": "success",
+        "retryZipSha256": "65763fbc51de44cb704cc6d03d2ca89cd4b79518afdab9089d74dbd18d3f1089",
+        "retryZipBytes": 150393998,
+        "retryAAndBDownloadEqual": true,
+        "staleExecutionPublishedZip": false
+      },
+      "assertions": [
+        "B recovers an expired export while A is dead",
+        "an expired export converges to an explicit failure and can be retried",
+        "a stale execution cannot publish over the new ZIP",
+        "A and B download the same ZIP bytes"
+      ],
+      "evidence": [
+        "tmp/m2-05-lease-recovery.json",
+        "tmp/m2-05-lease-recovery.zip",
+        "tmp/m2-05-a.zip",
+        "tmp/m2-05-b.zip"
+      ]
+    },
+    {
+      "checkId": "M2-06",
+      "outcome": "passed",
+      "observed": {
+        "requests": 40,
+        "apiA": 20,
+        "apiB": 20,
+        "distinctResponseHashes": 1,
+        "responseSha256": "fe6db978f86bbb079bd6cf2bdf0917c9dbc12131bb3a71de0fa76f917d806b8d",
+        "directAAndBSameHash": true,
+        "taskId": "2129873756875182082",
+        "runId": "d8f71cbd-728c-4566-8e37-353f3ea36940",
+        "attempt": 1
+      },
+      "assertions": [
+        "each API serves at least one request",
+        "the same task has one terminal representation",
+        "reads are authorized consistently"
+      ],
+      "evidence": [
+        "tmp/m2-06-reads-current.json",
+        "scripts/dev/m2_06_reads.py"
+      ]
+    }
+  ],
+  "testGate": {
+    "command": "mvn -B -f migration-backend/pom.xml verify -Pmysql-it (REDIS_IT=true, RABBIT_IT=true, RABBIT_IT_PORT=5673)",
+    "unitTests": 411,
+    "integrationTests": 147,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "exitCode": 0,
+    "log": "tmp/m2-full-verify13.log",
+    "scriptRegression": "scripts/dev/Test-SecurityModelStackScripts.ps1 exit 0",
+    "startupRollback": "scripts/dev/Test-M2StartFailureRollback.ps1 passed=true exit 0",
+    "initGuard": "scripts/dev/Test-InitializeSecurityModelDatabaseGuard.ps1 exit 0",
+    "quotaConcurrencyRepeats": {
+      "runs": 5,
+      "passed": 5,
+      "logs": "tmp/m2-02-it-repeat-1.log .. tmp/m2-02-it-repeat-5.log"
+    },
+    "cancelTestRepeats": {
+      "runs": 5,
+      "passed": 5,
+      "logs": "tmp/m2-cancel-it-fixed-1.log .. tmp/m2-cancel-it-fixed-5.log"
+    },
+    "r3ClassRepeats": {
+      "runs": 3,
+      "passed": 3,
+      "testsPerRun": 5,
+      "logs": "tmp/m2-r3-class-1.log .. tmp/m2-r3-class-3.log"
+    }
+  },
+  "ci": {
+    "runId": 47984020933,
+    "headSha": "ba7cfa36a001b0cacda32662c79a789b7bc768b8",
+    "sourceSha": "bd39ca8",
+    "note": "five-job CI passed on the source plus evidence-head commit; only documentation metadata follows without source changes",
+    "url": "https://github.com/1990571096/security_model/actions/runs/47984020933",
+    "jobs": {
+      "python": "success",
+      "deployment-scripts": "success",
+      "backend": "success",
+      "init-scripts": "success",
+      "frontend": "success"
+    }
+  },
+  "migration": {
+    "script": "sql/security_model_m2_multi_instance.sql",
+    "appliedBy": [
+      "scripts/dev/InitializeSecurityModelDatabase.ps1"
+    ],
+    "wrapper": "scripts/r4/R4.PrepareDatabase.ps1",
+    "newTables": [
+      "sys_task_quota_capacity",
+      "sys_task_quota_reservation",
+      "sys_dispatch_relay_lease"
+    ],
+    "exportColumns": [
+      "owner_instance_id",
+      "claim_token",
+      "lease_until",
+      "zip_sha256"
+    ],
+    "trigger": "trg_pre_defense_quota_release"
+  },
+  "rollback": {
+    "target": "M1 2e4b7dac4237b11f3e093244a47d12c0d251d270",
+    "steps": [
+      "stop new writes and drain Outbox, intents and running tasks",
+      "stop B and Worker, then A and the load balancer",
+      "deploy the M1 jar as one API plus one Worker",
+      "keep the M2 tables; M1 ignores them and the quota trigger is a no-op without reserved rows",
+      "for a complete schema rollback drop the trigger and the three M2 tables"
+    ]
+  },
+  "outOfScope": [
+    "production deployment",
+    "cross-host topology",
+    "real LDD or GPU training",
+    "two Workers",
+    "high availability of MySQL, RabbitMQ or the load balancer"
+  ],
+  "acceptedAt": "2026-12-08T12:46:17+08:00",
+  "acceptanceBaselineSha": "94d8851033436980a4d00862e7d60429a3dea14b",
+  "acceptanceSourceSha": "bd39ca8",
+  "m3Status": "paused-awaiting-explicit-approval",
+  "acceptanceScope": "single-host, two API instances, one Worker; excludes cross-host HA and real multi-GPU acceptance",
+  "acceptanceReview": {
+    "outcome": "accepted",
+    "closedFindings": [
+      "commit-succeeded-but-ack-lost: API A returned 503 while the committed succeeded idempotency row remained; replay through API B returned the original 200 response without adding run/attempt or dispatch rows",
+      "pool-exhaustion-at-business-transaction-start: start and retry both failed while opening the business transaction, returned 503, left task/dispatch rows unchanged, cleared the claim, and replay created exactly one dispatch set"
+    ],
+    "verifiedCiRuns": [
+      {
+        "runId": 47984020933,
+        "headSha": "ba7cfa36a001b0cacda32662c79a789b7bc768b8",
+        "jobs": "5/5 success"
+      },
+      {
+        "runId": 47984740270,
+        "headSha": "94d8851033436980a4d00862e7d60429a3dea14b",
+        "jobs": "5/5 success"
+      }
+    ],
+    "testGate": "411 unit + 147 integration, 0 failures, 0 errors, 0 skipped",
+    "note": "source and evidence review; the reviewer did not restart the environment or rerun tests"
+  },
+  "followUps": [
+    {
+      "id": "M2-FU-1",
+      "blocking": false,
+      "summary": "PreDefenseTaskController's generic transient-failure log can label commit-stage exceptions as before-business-transaction; distinguish the stage for accurate troubleshooting.",
+      "target": "migration-backend/src/main/java/com/securitymodel/interfaces/web/PreDefenseTaskController.java:114"
+    },
+    {
+      "id": "M2-FU-2",
+      "blocking": false,
+      "summary": "After the pool-exhaustion probe recovers, add one same-key request and assert the cached response is returned with no additional dispatch rows.",
+      "target": "scripts/dev/m2_02_pool_exhaustion.py:262"
+    }
+  ]
+}

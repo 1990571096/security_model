@@ -22,12 +22,14 @@ public class DispatchRuntimePolicy {
     private final Role role;
 
     public DispatchRuntimePolicy() {
+        // Legacy no-arg construction keeps the R3 local baseline; the Spring bean uses
+        // the @Autowired constructor below, whose defaults are rabbit/api.
         this("db", "api");
     }
 
     @Autowired
     public DispatchRuntimePolicy(
-            @Value("${security-model.dispatch.mode:db}") String mode,
+            @Value("${security-model.dispatch.mode:rabbit}") String mode,
             @Value("${security-model.dispatch.role:api}") String role) {
         this.mode = parseMode(mode);
         this.role = parseRole(role);

@@ -65,7 +65,7 @@ public interface GpuLeaseMapper {
     @Update("""
             UPDATE sys_gpu_lease
             SET lease_token = NULL, task_id = NULL, run_id = NULL, attempt = NULL,
-                released_at = #{now}
+                released_at = #{now}, blocked_at = NULL, blocked_reason = NULL
             WHERE slot_id = #{slotId} AND lease_token = #{token}
             """)
     int release(@Param("slotId") String slotId,
@@ -99,6 +99,17 @@ public interface GpuLeaseMapper {
               @Param("reason") String reason,
               @Param("now") LocalDateTime now);
 
+    /**
+     * Drops a quarantine marker left on a row that no longer owns any execution. Only rows that
+     * already carry {@code released_at} qualify, so an active quarantine can never be cleared here.
+     */
+    @Update("""
+            UPDATE sys_gpu_lease
+            SET blocked_at = NULL, blocked_reason = NULL
+            WHERE slot_id = #{slotId} AND released_at IS NOT NULL
+            """)
+    int unblockReleased(@Param("slotId") String slotId);
+
     @Select("""
             SELECT * FROM sys_gpu_lease WHERE blocked_at IS NOT NULL ORDER BY slot_id
             """)
@@ -117,6 +128,44 @@ public interface GpuLeaseMapper {
             @Result(column = "blocked_reason", property = "blockedReason")
     })
     List<GpuLease> findBlocked();
+
+    /**
+     * Any slot that still records this run as its owner. An unreleased row means the execution
+     * was never proven to have exited, so the attempt must not be started on another slot.
+     */
+    @Select("""
+            SELECT * FROM sys_gpu_lease
+            WHERE task_id = #{taskId} AND run_id = #{runId} AND released_at IS NULL
+            ORDER BY slot_id
+            """)
+    @Results(id = "gpuLeaseByRun", value = {
+            @Result(column = "slot_id", property = "slotId"),
+            @Result(column = "lease_token", property = "leaseToken"),
+            @Result(column = "task_id", property = "taskId"),
+            @Result(column = "run_id", property = "runId"),
+            @Result(column = "attempt", property = "attempt"),
+            @Result(column = "fencing_token", property = "fencingToken"),
+            @Result(column = "acquired_at", property = "acquiredAt"),
+            @Result(column = "heartbeat_at", property = "heartbeatAt"),
+            @Result(column = "expires_at", property = "expiresAt"),
+            @Result(column = "released_at", property = "releasedAt"),
+            @Result(column = "blocked_at", property = "blockedAt"),
+            @Result(column = "blocked_reason", property = "blockedReason")
+    })
+    List<GpuLease> findUnreleasedByRun(@Param("taskId") Long taskId,
+                                       @Param("runId") String runId);
+
+    /** Quarantines every slot that still names this run, independent of the slot identity. */
+    @Update("""
+            UPDATE sys_gpu_lease
+            SET blocked_at = #{now}, blocked_reason = #{reason}
+            WHERE task_id = #{taskId} AND run_id = #{runId}
+              AND released_at IS NULL AND blocked_at IS NULL
+            """)
+    int blockByRun(@Param("taskId") Long taskId,
+                   @Param("runId") String runId,
+                   @Param("reason") String reason,
+                   @Param("now") LocalDateTime now);
 
     @Select("""
             SELECT * FROM sys_gpu_lease WHERE slot_id = #{slotId}

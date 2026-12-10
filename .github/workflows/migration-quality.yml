@@ -79,6 +79,17 @@ jobs:
           cache: maven
       - name: Verify migration backend
         run: mvn -B -f migration-backend/pom.xml verify -Pmysql-it
+      - name: Annotate backend test failures
+        if: failure()
+        shell: bash
+        run: |
+          for f in migration-backend/target/surefire-reports/*.txt migration-backend/target/failsafe-reports/*.txt; do
+            [ -f "$f" ] || continue
+            if grep -Eq 'Failures: [1-9]|Errors: [1-9]' "$f"; then
+              summary=$(grep -E 'Tests run:|<<< (FAILURE|ERROR)' "$f" | head -20 | tr '\n' ' ')
+              echo "::error file=$f::${summary}"
+            fi
+          done
 
   python:
     runs-on: ubuntu-latest
@@ -89,6 +100,8 @@ jobs:
           python-version: "3.11"
       - name: Run adapter tests
         run: python -m unittest discover -s algorithm-runtime/vab/tests -v
+      - name: Parse M2 quota and M3 worker probes
+        run: python -m py_compile scripts/dev/m2_02_quota_stress.py scripts/dev/m2_02_quota_busy.py scripts/dev/m3_01_stub.py scripts/dev/m3_01_acceptance.py
 
   init-scripts:
     runs-on: ubuntu-latest
@@ -131,9 +144,13 @@ jobs:
             'scripts/dev/SecurityModelStack.Common.ps1',
             'scripts/dev/Start-SecurityModelStack.ps1',
             'scripts/dev/Stop-SecurityModelStack.ps1',
+            'scripts/dev/Start-SecurityModelMultiInstance.ps1',
+            'scripts/dev/Start-SecurityModelM3.ps1',
+            'scripts/dev/Stop-SecurityModelMultiInstance.ps1',
             'scripts/dev/Start-FrontendStatic.ps1',
             'scripts/dev/Stop-FrontendStatic.ps1',
             'scripts/dev/Test-SecurityModelStackScripts.ps1',
+            'scripts/dev/Test-M2StartFailureRollback.ps1',
             'scripts/dev/Test-LddAcceptanceEnvironment.ps1',
             'scripts/dev/Invoke-LddAcceptanceRun.ps1',
             'scripts/dev/Test-LddAcceptanceRun.ps1'

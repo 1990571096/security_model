@@ -51,6 +51,21 @@ class GpuLeaseBlockedProbeTest {
         verify(leaseService, never()).releaseByRun(31L, "run-31");
     }
 
+    @Test
+    void clearsTheMarkerWhenTheRowNoLongerOwnsAnExecution() {
+        GpuLease stale = lease();
+        stale.setReleasedAt(LocalDateTime.now());
+        when(leaseService.findBlocked()).thenReturn(List.of(stale));
+        when(leaseService.clearReleasedBlock("default-gpu-0")).thenReturn(1);
+
+        probe.probe();
+
+        verify(leaseService).clearReleasedBlock("default-gpu-0");
+        verify(leaseService, never()).releaseByRun(31L, "run-31");
+        verify(registry, never()).reapIfOrphaned(org.mockito.ArgumentMatchers.anyLong(),
+                org.mockito.ArgumentMatchers.anyInt());
+    }
+
     private GpuLease lease() {
         GpuLease lease = new GpuLease();
         lease.setSlotId("default-gpu-0");

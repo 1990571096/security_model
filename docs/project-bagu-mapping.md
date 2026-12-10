@@ -990,9 +990,9 @@ Lua：当前 6 != 5 → 拒绝 SET，旧值不会写回
 
 **背诵版**：MQ 常见作用：解耦、异步、削峰、广播。代价是系统复杂度上升：消息丢失、重复、顺序、积压、一致性问题都要自己处理。
 
-**项目落点**：默认 `dispatch.mode=db`，事务提交后由 API 进程的 `taskAsync` 线程池直接执行；`rabbit` 是可选模式，同一套任务/意图/快照/Python 协议，只是把“派发”从本地线程池换成真实 Broker + Worker。项目不是为了削峰，而是为了验证生产级的派发边界：API 和 Worker 分离、消息持久化、发布确认、消费重投。
+**项目落点**：仓库默认 `dispatch.mode=rabbit`，同一事务写 Outbox，Relay 发布到本机真实 Broker，Worker 消费并执行；`db` 是显式回退，事务提交后由 API 进程的 `taskAsync` 线程池直接执行。两条链路共用任务/意图/快照/Python 协议，项目不是为了削峰，而是为了验证生产级的派发边界：API 和 Worker 分离、消息持久化、发布确认、消费重投。
 
-**面试话术**：“这个项目单机也能跑，默认 db 模式不依赖 MQ。做 rabbit 模式是为了把‘派发’这件事的故障边界跑通：发布确认、路由失败、重复投递、消费 ACK 丢失。它不是拿内存队列假装 MQ，Broker 是真的。”
+**面试话术**：“这个项目单机也能跑，默认 rabbit 模式用本机真实 Broker；也可以显式切 db 回退，不依赖 MQ。做 rabbit 是为了把‘派发’这件事的故障边界跑通：发布确认、路由失败、重复投递、消费 ACK 丢失。它不是拿内存队列假装 MQ，Broker 是真的。”
 
 **追问**：单机 MQ 有什么意义？验证代码在真实 Broker 下的行为；以后拆进程/多机时，协议已经 proven。
 
@@ -1625,7 +1625,7 @@ http.interceptors.response.use(
 9. Spring 事务自调用为什么失效？项目里 `create` 的两个重载怎么算？→ 8.4
 10. `REQUIRES_NEW` 和 `MANDATORY` 在幂等表里各自解决什么？→ 8.5
 11. `afterCommit` 和 `afterCompletion` 分别用在哪？→ 8.6
-12. 为什么默认 db 模式不创建 Rabbit Bean？→ 8.3
+12. 为什么显式 db 模式不创建 Rabbit Bean？→ 8.3
 13. `idx_owner_status(owner_user_id, status)` 能支持哪些查询？→ 9.1、9.2
 14. `FOR UPDATE` 锁什么？为什么还要 `WHERE status='pending'`？→ 9.4
 15. 批量删除为什么要按 task_id 排序？→ 9.5

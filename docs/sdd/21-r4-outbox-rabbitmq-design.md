@@ -356,7 +356,7 @@ DLQ 重放必须区分执行状态：
 - `security-model.dispatch.mode=db|rabbit`：默认 `db`；`db` 保持 R3 同事务派发。
 - `security-model.dispatch.role=api|worker|all`：`db` 仅允许 `api|all`；`db/worker` 启动时拒绝。
 - `security-model.dispatch.outbox.*`：`batch-size`、`claim-seconds`、`max-publish-attempts`、`retry-delays-seconds`（默认 5/30/120 秒）、`relay-interval-ms`、`confirm-timeout-ms`。
-- `security-model.dispatch.worker.*`：`consumption-claim-seconds`、`max-retries`、`cancel-scan-interval-ms`、`cancel-lookback-seconds`；本地接受记录仍按 taskId/runId/attempt。
+- `security-model.dispatch.worker.*`：`consumption-claim-seconds`、`max-retries`、`cancel-scan-interval-ms`；本地接受记录按 taskId/runId/attempt 保存，取消巡检对每条本地执行的 attempt 直接查该身份的取消状态（不读全局“最新 N 条取消”窗口）。
 - `security-model.executor.scheduler-pool-size`：默认 4，保证 Relay、取消巡检、恢复扫描不共用单线程；取消巡检不依赖消费线程。
 - `spring.rabbitmq.*`：host/port/username/password、`publisher-confirm-type=correlated`、`publisher-returns=true`、manual ack、`prefetch=1`。
 - 独立 Worker 建议单独 JVM 启动同一 jar，设置 `--security-model.dispatch.mode=rabbit --security-model.dispatch.role=worker`；API 设置 `role=api`。`all` 仅用于测试/单进程演练。

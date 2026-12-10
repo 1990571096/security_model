@@ -35,9 +35,9 @@
 | --- | --- |
 | 真实执行链路 | 训练前 LDD 数据清洗；训练中、训练后算法目前只在目录展示 |
 | 可执行数据集 | CIFAR-10、CIFAR-100、GTSRB；Tiny ImageNet-200 可登记和校验，但 LDD 不消费 |
-| 默认派发 | `dispatch.mode=db`、`role=api`，事务提交后进入 API 进程的 `taskAsync` 线程池 |
-| 可选派发 | `dispatch.mode=rabbit`，同一事务写 Outbox，Relay 发布到真实 RabbitMQ，Worker 手动 ACK 消费 |
-| 消息队列现状 | 代码支持可选的真实 RabbitMQ。实例的模式和消费者状态以运行时接口为准 |
+| 默认派发 | `dispatch.mode=rabbit`、`role=api`；标准启动脚本默认 `rabbit/all`，同一事务写 Outbox，Relay 发布到真实 RabbitMQ，单 Worker 手动 ACK 消费 |
+| 回退派发 | 显式 `dispatch.mode=db`、`role=api`，事务提交后进入 API 进程的 `taskAsync` 线程池，不连接 Broker |
+| 消息队列现状 | 默认连接真实 RabbitMQ；实例的模式和消费者状态以运行时接口为准 |
 | 任务事实源 | MySQL；Redis 只做资源目录缓存和可选知识向量，RabbitMQ 只传派发事件 |
 | 页面统计口径 | 工作台用于行动概览；数据统计用于图表分析；没有真实采集源的 ASR、GPU 利用率等不展示估算值 |
 | 前端验收 | 数据集短类型与二态状态、任务页与运行监控分工、统计页图表化均已构建并在浏览器复验 |

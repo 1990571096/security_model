@@ -33,12 +33,13 @@ class DispatchMessageHandlerTest {
     private final TaskDispatchCoordinator coordinator = mock(TaskDispatchCoordinator.class);
     private final PreDefenseTaskMapper taskMapper = mock(PreDefenseTaskMapper.class);
     private final AttemptProcessRegistry processRegistry = mock(AttemptProcessRegistry.class);
+    private final GpuLeaseService gpuLeaseService = mock(GpuLeaseService.class);
     private final DispatchTransport transport = mock(DispatchTransport.class);
     private final DispatchMetrics metrics = mock(DispatchMetrics.class);
 
     private final DispatchMessageHandler handler = new DispatchMessageHandler(policy, outboxService,
-            consumptionService, intentService, coordinator, taskMapper, processRegistry, transport,
-            new ObjectMapper(), metrics, "worker-test", 300, 3);
+            consumptionService, intentService, coordinator, taskMapper, processRegistry, gpuLeaseService,
+            transport, new ObjectMapper(), metrics, "worker-test", 300, 3, 1);
 
     @Test
     void terminalTaskAcksOnlyAfterConsumptionRecordIsTerminal() {
@@ -114,7 +115,8 @@ class DispatchMessageHandlerTest {
                 .thenReturn(true);
 
         assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
-        verify(transport).publishRetry(any(), eq("{}"), eq(1));
+        verify(transport).publishRetryAfter(any(), eq("{}"), eq(1), eq(1));
+        verify(transport, never()).publishRetry(any(), anyString(), anyInt());
     }
 
     @Test
@@ -134,14 +136,26 @@ class DispatchMessageHandlerTest {
     }
 
     @Test
-    void duplicateDeliveryDoesNotCallCoordinator() {
+    void duplicateDeliveryWithActiveLocalExecutionOnlyAcks() {
+        when(outboxService.readEvent(anyString())).thenReturn(event());
+        when(processRegistry.isLocallyAccepted(11L, "run-1", 1)).thenReturn(true);
+
+        assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
+        verify(consumptionService, never()).claim(any(), anyString(), anyInt(), any());
+        verify(consumptionService, never()).markTerminal(anyString(), anyString(), anyString(), anyString(), any());
+        verify(coordinator, never()).consume(any(), any());
+    }
+
+    @Test
+    void duplicateDeliveryForTerminalLedgerOnlyAcks() {
         when(outboxService.readEvent(anyString())).thenReturn(event());
         when(consumptionService.claim(any(), anyString(), anyInt(), any()))
                 .thenReturn(new TaskDispatchConsumptionService.Claim(
                         TaskDispatchConsumptionService.ClaimState.DUPLICATE, null, null));
 
         assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
-        verify(coordinator, org.mockito.Mockito.never()).consume(any(), any());
+        verify(consumptionService, never()).markTerminal(anyString(), anyString(), anyString(), anyString(), any());
+        verify(coordinator, never()).consume(any(), any());
     }
 
     @Test
@@ -255,6 +269,57 @@ class DispatchMessageHandlerTest {
     }
 
     @Test
+    void submittingRedeliveryWithLiveRemoteExecutionDefersWithoutConvergingOrSettling() {
+        when(outboxService.readEvent(anyString())).thenReturn(event());
+        when(consumptionService.claim(any(), anyString(), anyInt(), any()))
+                .thenReturn(new TaskDispatchConsumptionService.Claim(
+                        TaskDispatchConsumptionService.ClaimState.CLAIMED, "token", null));
+        when(taskMapper.selectById(11L)).thenReturn(running());
+        when(processRegistry.isLocallyAccepted(11L, "run-1", 1)).thenReturn(false);
+        when(intentService.findByRun(11L, "run-1", 1)).thenReturn(submittingIntent());
+        when(gpuLeaseService.isExecutionOwnedByLiveWorker(eq(11L), eq("run-1"), any())).thenReturn(true);
+        when(consumptionService.releaseForRetry(eq("m-1"), eq("token"),
+                eq("DISPATCH_EXECUTION_ALIVE_REMOTE"), any())).thenReturn(true);
+
+        assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
+
+        // Same retryCount => the replay does not start an implicit retry round.
+        verify(transport).publishRetryAfter(any(), eq("{}"), eq(0), eq(120));
+        verify(consumptionService, never()).markTerminal(anyString(), any(), any(), anyString(), any());
+        verify(coordinator, never()).failAndAbandonWorkerAttempt(any(), anyString(), anyInt(),
+                anyString(), anyString());
+        verify(coordinator, never()).consume(any(), any());
+    }
+
+    @Test
+    void submittingRedeliveryWithoutLiveExecutionConvergesToFailure() {
+        when(outboxService.readEvent(anyString())).thenReturn(event());
+        when(consumptionService.claim(any(), anyString(), anyInt(), any()))
+                .thenReturn(new TaskDispatchConsumptionService.Claim(
+                        TaskDispatchConsumptionService.ClaimState.CLAIMED, "token", null));
+        when(taskMapper.selectById(11L)).thenReturn(running(), failed());
+        when(processRegistry.isLocallyAccepted(11L, "run-1", 1)).thenReturn(false);
+        when(intentService.findByRun(11L, "run-1", 1)).thenReturn(submittingIntent());
+        when(gpuLeaseService.isExecutionOwnedByLiveWorker(eq(11L), eq("run-1"), any())).thenReturn(false);
+        when(consumptionService.markTerminal(eq("m-1"), eq("token"), eq("failed"), anyString(), any()))
+                .thenReturn(true);
+
+        assertEquals(DispatchMessageHandler.Action.ACK, handler.handle("{}", 0));
+
+        verify(coordinator).failAndAbandonWorkerAttempt(eq(11L), eq("run-1"), eq(1),
+                eq("DISPATCH_UNCERTAIN_RECOVERY"), anyString());
+        // The slot must be quarantined before the attempt is converged, so a later message
+        // cannot start the same attempt on another slot.
+        var orderedQuarantine = inOrder(gpuLeaseService, coordinator);
+        orderedQuarantine.verify(gpuLeaseService).quarantineUnprovenRun(11L, "run-1",
+                "EXECUTION_UNPROVEN");
+        orderedQuarantine.verify(coordinator).failAndAbandonWorkerAttempt(eq(11L), eq("run-1"),
+                eq(1), eq("DISPATCH_UNCERTAIN_RECOVERY"), anyString());
+        verify(consumptionService).markTerminal(eq("m-1"), eq("token"), eq("failed"),
+                anyString(), any());
+    }
+
+    @Test
     void locallyAcceptedAttemptIsAcknowledgedWithoutClaimingOrClosingTheOriginalLedger() {
         when(outboxService.readEvent(anyString())).thenReturn(event());
         when(processRegistry.isLocallyAccepted(11L, "run-1", 1)).thenReturn(true);
@@ -316,6 +381,12 @@ class DispatchMessageHandlerTest {
     private TaskDispatchIntent submittedIntent() {
         TaskDispatchIntent intent = pendingIntent();
         intent.setStatus(TaskDispatchIntent.SUBMITTED);
+        return intent;
+    }
+
+    private TaskDispatchIntent submittingIntent() {
+        TaskDispatchIntent intent = pendingIntent();
+        intent.setStatus(TaskDispatchIntent.SUBMITTING);
         return intent;
     }
 

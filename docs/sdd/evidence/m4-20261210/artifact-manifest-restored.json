@@ -1,0 +1,47 @@
+{
+  "root": "<repo>/tmp\\m4-final-20261210\\restore-artifacts\\restored",
+  "files": 8,
+  "totalBytes": 324,
+  "items": [
+    {
+      "relativePath": "task-2130601300754718721/3a9b95e4-f776-4283-9fc7-2fec23589ba7/.attempt-1.publishing.lock",
+      "bytes": 0,
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "relativePath": "task-2130601300754718721/3a9b95e4-f776-4283-9fc7-2fec23589ba7/attempt-1/preview.png",
+      "bytes": 70,
+      "sha256": "497790947D4666760CE38F3C00E852C71FDB66CAE849BAE8E9EDE352719E1581"
+    },
+    {
+      "relativePath": "task-2130601300754718721/3a9b95e4-f776-4283-9fc7-2fec23589ba7/attempt-1/stderr.log",
+      "bytes": 0,
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "relativePath": "task-2130601300754718721/3a9b95e4-f776-4283-9fc7-2fec23589ba7/attempt-1/stdout.log",
+      "bytes": 92,
+      "sha256": "7FDCC877998A5B59D865E51288A166973B20ED98F279FEA7D3E9C270F87DFBC9"
+    },
+    {
+      "relativePath": "task-2130601301140578305/f4d28aa2-f626-4d42-a010-cf0b2239e1a9/.attempt-1.publishing.lock",
+      "bytes": 0,
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "relativePath": "task-2130601301140578305/f4d28aa2-f626-4d42-a010-cf0b2239e1a9/attempt-1/preview.png",
+      "bytes": 70,
+      "sha256": "497790947D4666760CE38F3C00E852C71FDB66CAE849BAE8E9EDE352719E1581"
+    },
+    {
+      "relativePath": "task-2130601301140578305/f4d28aa2-f626-4d42-a010-cf0b2239e1a9/attempt-1/stderr.log",
+      "bytes": 0,
+      "sha256": "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "relativePath": "task-2130601301140578305/f4d28aa2-f626-4d42-a010-cf0b2239e1a9/attempt-1/stdout.log",
+      "bytes": 92,
+      "sha256": "B77C282F31FEC933874ACE01B9752880CBF444861ED3989C171C947E32FBEC19"
+    }
+  ]
+}

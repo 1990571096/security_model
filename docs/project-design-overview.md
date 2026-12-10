@@ -14,7 +14,7 @@
 | 前一轮晚到会污染后一轮 | 文件按 attempt 分开，写库再校验 `runId` 和状态 | 把 SQL 中的 `current_run_id` 代入 `r1` 和 `r2`，算出受影响行数 |
 | ZIP 存储和任务执行的故障可以独立发生 | 导出有自己的 ID、状态和文件有效性检查 | 任务 `success` 时找出四种导出状态，以及已成功记录对应文件失效的处理 |
 
-架构图读三次。第一遍只走默认 `db` 路线，找到请求线程交给工作线程的位置。第二遍给每个箭头标记数据载体，分别是 HTTP、数据库行、命令行参数和文件。第三遍再看 RabbitMQ 替换了哪一段派发，以及助手在哪里复用现有接口后面的业务服务。
+架构图读三次。第一遍先走显式 `db` 回退路线，找到请求线程交给工作线程的位置；再看默认 `rabbit` 路线，确认派发如何离开 API 进程。第二遍给每个箭头标记数据载体，分别是 HTTP、数据库行、命令行参数和文件。第三遍看 RabbitMQ 替换了哪一段派发，以及助手在哪里复用现有接口后面的业务服务。
 
 ## 1. 项目定位
 
@@ -58,7 +58,7 @@ Java 校验结果并落库
 
 - 可执行算法限定为已启用、训练前、`vab://pre-defense/ldd`。
 - LDD 可消费 CIFAR-10、CIFAR-100、GTSRB；Tiny ImageNet 可登记和校验目录，但当前 VaB LDD 不消费。
-- 默认单机单 GPU 槽位。`db` 模式不依赖 MQ；`rabbit` 模式在同一台机器上使用真实 RabbitMQ。
+- 默认单机 `rabbit` 模式，单 GPU 槽位，使用真实 RabbitMQ；显式 `db` 回退不依赖 MQ。
 - 训练进程以本机子进程运行，不是容器编排或跨机调度。
 - Redis 是加速层，不是任务事实来源；Redis 故障时读请求回源 MySQL。
 
@@ -129,7 +129,7 @@ failed ──重试──> running（新 runId / attempt）
 | `sys_dispatch_outbox` | 消息是否要发/已发 | `message_id`、发布状态、claim token |
 | `sys_dispatch_consumption` | Worker 是否消费过 | `message_id`、处理状态、claim token |
 
-前两行位于同一张任务表，后三行用于派发追踪。默认 `db` 模式用任务与派发意图对齐轮次，`rabbit` 模式再用 `messageId` 对齐发布和消费。
+前两行位于同一张任务表，后三行用于派发追踪。显式 `db` 回退用任务与派发意图对齐轮次；默认 `rabbit` 模式再用 `messageId` 对齐发布和消费。
 
 ## 5. 一次正常实验的设计主线
 
@@ -157,7 +157,7 @@ failed ──重试──> running（新 runId / attempt）
 
 ### 5.3 两种派发模式共享同一业务模型
 
-| 维度 | `db` 模式（默认） | `rabbit` 模式 |
+| 维度 | `db` 模式（显式回退） | `rabbit` 模式（默认） |
 | --- | --- | --- |
 | 谁执行 | API JVM 的 `taskAsync` 线程池 | 独立 Worker JVM |
 | 派发通道 | `afterCommit` 直接调用 | Outbox → Relay → RabbitMQ → Worker |
@@ -373,7 +373,7 @@ parse_status=success 且 sampleCount/classCount 都是整数 → 已核验
 - Broker 的 AMQP/管理端口是否监听；
 - `outboxAvailable` 与 Outbox 各状态是否可读。
 
-当前默认运行值是 `db/api`，所以 Outbox 全为 0 是正常现象，不代表表坏了，也不代表消息队列在工作。
+仓库默认运行值是 `rabbit/api`，Outbox 会随启动任务产生记录；如果实例显式切到 `db/api`，Outbox 全为 0 是该模式的正常现象，不代表表坏了，也不代表消息队列在工作。
 
 ### 10.3 统计口径
 

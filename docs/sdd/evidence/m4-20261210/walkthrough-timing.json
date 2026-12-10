@@ -1,0 +1,107 @@
+{
+  "schema": "security_model_r4_m4demo_20261210",
+  "steps": [
+    {
+      "step": "01-topology",
+      "startedAt": 1.29,
+      "seconds": 0.1,
+      "dispatchHttpStatus": [
+        200,
+        200,
+        200
+      ],
+      "mode": "rabbit",
+      "roleLB": "api",
+      "consumerStartedA": false,
+      "consumerStartedB": false,
+      "datasetId": "6",
+      "algorithmId": "14",
+      "datasetValidate": 200
+    },
+    {
+      "step": "02-idempotent-create",
+      "startedAt": 1.39,
+      "seconds": 0.24,
+      "firstStatus": 201,
+      "secondStatus": 201,
+      "sameTaskId": true,
+      "taskId": "2130833792803852290",
+      "taskRows": "1"
+    },
+    {
+      "step": "03-start-and-execute",
+      "startedAt": 1.63,
+      "seconds": 5.6,
+      "startStatuses": [
+        200,
+        200
+      ],
+      "finalStatus": "success",
+      "attempt": 1,
+      "ledgerRows": 1,
+      "ledgerOutcome": [
+        "success"
+      ],
+      "outboxRows": 1,
+      "intents": 1,
+      "pythonStarts": 1
+    },
+    {
+      "step": "04-outbox-ledger-view",
+      "startedAt": 7.23,
+      "seconds": 0.03,
+      "httpStatus": 200,
+      "outboxNew": 0,
+      "outboxPublished": 3,
+      "outboxDead": 0,
+      "consumptionTerminal": 3,
+      "consumptionProcessing": 0,
+      "oldestReadyWaitSeconds": 0
+    },
+    {
+      "step": "05-api-failover",
+      "startedAt": 7.26,
+      "seconds": 4.62,
+      "reportFromA": 200,
+      "apiAStopped": true,
+      "reportFromB": 200,
+      "reportHashEqual": true,
+      "reportStableDigest": "5ff5def742b2878ff8bc6c0b82168f18b8ee8923d6ccfcffdb60fe4afa1cc124",
+      "previewFromB": 200,
+      "previewSha256": "497790947d4666760ce38f3c00e852c71fdb66cae849bae8e9ede352719e1581",
+      "crossUserReport": 403,
+      "secondUserCreate": 201
+    },
+    {
+      "step": "06-dual-slot",
+      "startedAt": 11.88,
+      "seconds": 16.55,
+      "taskIds": [
+        "2130833836546248705",
+        "2130833836936318978"
+      ],
+      "statuses": [
+        "success",
+        "success"
+      ],
+      "createErrors": [],
+      "startEvents": [
+        {
+          "taskId": "2130833836546248705",
+          "workerId": "worker-m3-w2",
+          "slot": "m3-slot-b",
+          "at": "2026-12-10T01:16:02.651334+00:00"
+        },
+        {
+          "taskId": "2130833836936318978",
+          "workerId": "worker-m3-w1",
+          "slot": "m3-slot-a",
+          "at": "2026-12-10T01:16:02.866308+00:00"
+        }
+      ],
+      "distinctSlots": 2,
+      "distinctWorkers": 2
+    }
+  ],
+  "totalSeconds": 28.43
+}

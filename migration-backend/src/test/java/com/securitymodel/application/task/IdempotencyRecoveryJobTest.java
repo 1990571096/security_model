@@ -27,6 +27,6 @@ class IdempotencyRecoveryJobTest {
         job.recoverStaleProcessing();
 
         verify(store).markStaleProcessingFailed(org.mockito.ArgumentMatchers.eq(9L), any(LocalDateTime.class));
-        verify(store, org.mockito.Mockito.never()).delete(any());
+        verify(store, org.mockito.Mockito.never()).deleteProcessing(any());
     }
 }

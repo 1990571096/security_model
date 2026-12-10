@@ -1,0 +1,658 @@
+{
+  "passed": true,
+  "topology": "m3-03 DualSlot single-worker database loss",
+  "schema": "security_model_r4_m3_20261208j",
+  "stateRoot": "tmp\\deploy-stack\\security_model_r4_m3_20261208j\\m3-03-loss2",
+  "workers": [
+    {
+      "id": "worker-m3-w1",
+      "port": 31083,
+      "pid": 23432,
+      "processStartTime": "2026-12-08T09:28:08.7369813Z",
+      "stateRoot": "F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261208j\\m3-03-loss2\\worker-1",
+      "gpuSlotId": "m3-slot-a",
+      "eventLog": "F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261208j\\m3-03-loss2\\worker-1-events.jsonl",
+      "dbPort": 3307,
+      "gpuLeaseTtlSeconds": 40,
+      "gpuHeartbeatMs": 5000,
+      "gpuBlockedProbeMs": 5000,
+      "ownershipHeartbeatMs": 5000,
+      "startedAt": "2026-12-08T17:28:29.2997391+08:00"
+    },
+    {
+      "id": "worker-m3-w2",
+      "port": 31084,
+      "pid": 19296,
+      "processStartTime": "2026-12-08T09:28:41.2455897Z",
+      "stateRoot": "F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261208j\\m3-03-loss2\\worker-2",
+      "gpuSlotId": "m3-slot-b",
+      "eventLog": "F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261208j\\m3-03-loss2\\worker-2-events.jsonl",
+      "dbPort": 3306,
+      "gpuLeaseTtlSeconds": 40,
+      "gpuHeartbeatMs": 5000,
+      "gpuBlockedProbeMs": 5000,
+      "ownershipHeartbeatMs": 5000,
+      "startedAt": "2026-12-08T17:28:58.7482527+08:00"
+    }
+  ],
+  "slots": {
+    "w1": "m3-slot-a",
+    "w2": "m3-slot-b"
+  },
+  "stubSeconds": 40.0,
+  "cutAfterSeconds": 6.0,
+  "proxy": {
+    "listen": "127.0.0.1:3307",
+    "control": "tmp\\m3-03-proxy\\control.txt",
+    "state": "tmp\\m3-03-proxy\\state.json",
+    "events": "tmp\\m3-03-proxy\\events.jsonl"
+  },
+  "taskA": "2130233315963756546",
+  "taskAStart": {
+    "workerId": "worker-m3-w1",
+    "schemaVersion": 1,
+    "taskId": "2130233315963756546",
+    "runId": "4e735edd-ecf4-4e91-b8d0-1412dfd3b49b",
+    "attempt": 1,
+    "gpuSlotId": "m3-slot-a",
+    "pid": 35648,
+    "event": "start",
+    "at": "2026-12-08T09:29:37.020889+00:00"
+  },
+  "leaseBeforeCut": {
+    "slotId": "m3-slot-a",
+    "leaseToken": "414d97c1-65e1-4470-957b-329b979b550a",
+    "taskId": "2130233315963756546",
+    "runId": "4e735edd-ecf4-4e91-b8d0-1412dfd3b49b",
+    "attempt": "1",
+    "fencingToken": 1,
+    "acquiredAt": "2026-12-08 17:29:36.536",
+    "heartbeatAt": "2026-12-08 17:29:36.536",
+    "expiresAt": "2026-12-08 17:30:16.536",
+    "releasedAt": "",
+    "blockedAt": "",
+    "blockedReason": ""
+  },
+  "ownershipLoss": {
+    "detectedSecondsAfterCut": 8.0,
+    "line": "2026-12-08 17:29:50.893 ERROR [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 归属租约已丢失，停止消费并关闭调度门"
+  },
+  "unprovenRetention": {
+    "line": "2026-12-08 17:29:51.823 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.GpuLeaseHeartbeat - 数据库不可达，保留本地执行并标记归属未证明: slot=m3-slot-a, taskId=2130233315963756546, runId=4e735edd-ecf4-4e91-b8d0-1412dfd3b49b, reason="
+  },
+  "worker1ReadinessDuringOutage": 503,
+  "taskB": "2130233388407775233",
+  "taskBStart": {
+    "workerId": "worker-m3-w2",
+    "schemaVersion": 1,
+    "taskId": "2130233388407775233",
+    "runId": "5fe42cff-5ee8-4369-9dbe-4dd9d9b64ac5",
+    "attempt": 1,
+    "gpuSlotId": "m3-slot-b",
+    "pid": 31212,
+    "event": "start",
+    "at": "2026-12-08T09:29:55.304660+00:00"
+  },
+  "leaseDuringOutageSlotB": {
+    "slotId": "m3-slot-b",
+    "leaseToken": "53380009-6fc7-4cf7-9209-365af8448558",
+    "taskId": "2130233388407775233",
+    "runId": "5fe42cff-5ee8-4369-9dbe-4dd9d9b64ac5",
+    "attempt": "1",
+    "fencingToken": 1,
+    "acquiredAt": "2026-12-08 17:29:54.811",
+    "heartbeatAt": "2026-12-08 17:29:55.280",
+    "expiresAt": "2026-12-08 17:30:35.280",
+    "releasedAt": "",
+    "blockedAt": "",
+    "blockedReason": ""
+  },
+  "leaseDuringOutageSlotA": {
+    "slotId": "m3-slot-a",
+    "leaseToken": "414d97c1-65e1-4470-957b-329b979b550a",
+    "taskId": "2130233315963756546",
+    "runId": "4e735edd-ecf4-4e91-b8d0-1412dfd3b49b",
+    "attempt": "1",
+    "fencingToken": 1,
+    "acquiredAt": "2026-12-08 17:29:36.536",
+    "heartbeatAt": "2026-12-08 17:29:40.858",
+    "expiresAt": "2026-12-08 17:30:20.858",
+    "releasedAt": "",
+    "blockedAt": "",
+    "blockedReason": ""
+  },
+  "taskBFinal": {
+    "status": "success",
+    "runId": "5fe42cff-5ee8-4369-9dbe-4dd9d9b64ac5",
+    "attempt": "1",
+    "progress": "100"
+  },
+  "taskAEnd": {
+    "schemaVersion": 1,
+    "workerId": "worker-m3-w1",
+    "taskId": "2130233315963756546",
+    "runId": "4e735edd-ecf4-4e91-b8d0-1412dfd3b49b",
+    "attempt": 1,
+    "gpuSlotId": "m3-slot-a",
+    "pid": 35648,
+    "event": "end",
+    "at": "2026-12-08T09:30:17.043774+00:00"
+  },
+  "leaseAfterRelease": {
+    "slotId": "m3-slot-a",
+    "leaseToken": "",
+    "taskId": "",
+    "runId": "",
+    "attempt": "",
+    "fencingToken": 1,
+    "acquiredAt": "2026-12-08 17:29:36.536",
+    "heartbeatAt": "2026-12-08 17:29:40.858",
+    "expiresAt": "2026-12-08 17:30:20.858",
+    "releasedAt": "2026-12-08 17:30:43.003",
+    "blockedAt": "",
+    "blockedReason": ""
+  },
+  "taskC": [
+    "2130233601633607682",
+    "2130233610588446722"
+  ],
+  "leaseReacquired": {
+    "slotId": "m3-slot-a",
+    "leaseToken": "e9ebda2a-1e0e-4325-9ca9-f350ca134a39",
+    "taskId": "2130233610588446722",
+    "runId": "7cf1aaf0-95ae-4fd5-acaa-efcfe1a67217",
+    "attempt": "1",
+    "fencingToken": 2,
+    "acquiredAt": "2026-12-08 17:30:46.651",
+    "heartbeatAt": "2026-12-08 17:30:46.651",
+    "expiresAt": "2026-12-08 17:31:26.651",
+    "releasedAt": "",
+    "blockedAt": "",
+    "blockedReason": ""
+  },
+  "staleWriteback": {
+    "oldLeaseToken": "414d97c1-65e1-4470-957b-329b979b550a",
+    "oldRun": "4e735edd-ecf4-4e91-b8d0-1412dfd3b49b",
+    "currentTask": "2130233610588446722",
+    "currentRun": "7cf1aaf0-95ae-4fd5-acaa-efcfe1a67217",
+    "currentToken": "e9ebda2a-1e0e-4325-9ca9-f350ca134a39",
+    "staleProgressRows": 0,
+    "staleFinishRows": 0,
+    "staleFailRows": 0,
+    "oldRunProgressRows": 0,
+    "staleReleaseRows": 0,
+    "fenceMatchesCurrentToken": 1,
+    "leaseAfterStaleRelease": {
+      "slotId": "m3-slot-a",
+      "leaseToken": "e9ebda2a-1e0e-4325-9ca9-f350ca134a39",
+      "taskId": "2130233610588446722",
+      "runId": "7cf1aaf0-95ae-4fd5-acaa-efcfe1a67217",
+      "attempt": "1",
+      "fencingToken": 2,
+      "acquiredAt": "2026-12-08 17:30:46.651",
+      "heartbeatAt": "2026-12-08 17:30:46.651",
+      "expiresAt": "2026-12-08 17:31:26.651",
+      "releasedAt": "",
+      "blockedAt": "",
+      "blockedReason": ""
+    },
+    "newTaskStateAfterProbes": {
+      "status": "running",
+      "runId": "7cf1aaf0-95ae-4fd5-acaa-efcfe1a67217",
+      "attempt": "1",
+      "progress": "30"
+    }
+  },
+  "taskCFinal": {
+    "C1": {
+      "status": "success",
+      "runId": "a3fffae4-d7ea-46d0-97ca-7d4a5514029a",
+      "attempt": "1",
+      "progress": "100"
+    },
+    "C2": {
+      "status": "success",
+      "runId": "7cf1aaf0-95ae-4fd5-acaa-efcfe1a67217",
+      "attempt": "1",
+      "progress": "100"
+    }
+  },
+  "leaseSlotAAfter": {
+    "slotId": "m3-slot-a",
+    "leaseToken": "",
+    "taskId": "",
+    "runId": "",
+    "attempt": "",
+    "fencingToken": 2,
+    "acquiredAt": "2026-12-08 17:30:46.651",
+    "heartbeatAt": "2026-12-08 17:31:24.115",
+    "expiresAt": "2026-12-08 17:32:04.115",
+    "releasedAt": "2026-12-08 17:31:27.341",
+    "blockedAt": "",
+    "blockedReason": ""
+  },
+  "leaseSlotBAfter": {
+    "slotId": "m3-slot-b",
+    "leaseToken": "",
+    "taskId": "",
+    "runId": "",
+    "attempt": "",
+    "fencingToken": 2,
+    "acquiredAt": "2026-12-08 17:30:43.377",
+    "heartbeatAt": "2026-12-08 17:31:20.507",
+    "expiresAt": "2026-12-08 17:32:00.507",
+    "releasedAt": "2026-12-08 17:31:23.922",
+    "blockedAt": "",
+    "blockedReason": ""
+  },
+  "taskAFinal": {
+    "status": "failed",
+    "runId": "4e735edd-ecf4-4e91-b8d0-1412dfd3b49b",
+    "attempt": "1",
+    "progress": "0"
+  },
+  "taskAConsumption": [
+    {
+      "messageId": "4b69324d-1fe8-4149-b816-30b0529088f9",
+      "status": "terminal",
+      "outcome": "failed",
+      "claimOwner": "worker-m3-w2",
+      "claimUntil": "2026-12-08 17:32:06.208",
+      "errorCode": "TASK_FAILED"
+    }
+  ],
+  "taskAFailureCode": "DISPATCH_UNCERTAIN_RECOVERY",
+  "pythonStarts": {
+    "2130233315963756546": [
+      {
+        "workerId": "worker-m3-w1",
+        "schemaVersion": 1,
+        "taskId": "2130233315963756546",
+        "runId": "4e735edd-ecf4-4e91-b8d0-1412dfd3b49b",
+        "attempt": 1,
+        "gpuSlotId": "m3-slot-a",
+        "pid": 35648,
+        "event": "start",
+        "at": "2026-12-08T09:29:37.020889+00:00"
+      }
+    ],
+    "2130233388407775233": [
+      {
+        "workerId": "worker-m3-w2",
+        "schemaVersion": 1,
+        "taskId": "2130233388407775233",
+        "runId": "5fe42cff-5ee8-4369-9dbe-4dd9d9b64ac5",
+        "attempt": 1,
+        "gpuSlotId": "m3-slot-b",
+        "pid": 31212,
+        "event": "start",
+        "at": "2026-12-08T09:29:55.304660+00:00"
+      }
+    ],
+    "2130233601633607682": [
+      {
+        "workerId": "worker-m3-w2",
+        "schemaVersion": 1,
+        "taskId": "2130233601633607682",
+        "runId": "a3fffae4-d7ea-46d0-97ca-7d4a5514029a",
+        "attempt": 1,
+        "gpuSlotId": "m3-slot-b",
+        "pid": 34496,
+        "event": "start",
+        "at": "2026-12-08T09:30:43.827400+00:00"
+      }
+    ],
+    "2130233610588446722": [
+      {
+        "workerId": "worker-m3-w1",
+        "schemaVersion": 1,
+        "taskId": "2130233610588446722",
+        "runId": "7cf1aaf0-95ae-4fd5-acaa-efcfe1a67217",
+        "attempt": 1,
+        "gpuSlotId": "m3-slot-a",
+        "pid": 31844,
+        "event": "start",
+        "at": "2026-12-08T09:30:47.236819+00:00"
+      }
+    ]
+  },
+  "messageTrace": {
+    "worker-m3-w1": [
+      "2026-12-08 17:30:26.138 WARN  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.DispatchMessageHandler - Worker 消息处理异常: messageId=4b69324d-1fe8-4149-b816-30b0529088f9, reason=",
+      "2026-12-08 17:30:26.355 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.RabbitDispatchTransport - RabbitMQ 发布已确认: publishId=bd1d1811-c904-4c49-88bb-1f5fbc972068, businessMessageId=4b69324d-1fe8-4149-b816-30b0529088f9, exchange=, routingKey=security-model.m3.dispatch.retry.20261208172720.120s"
+    ],
+    "worker-m3-w2": [
+      "2026-12-08 17:29:51.403 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.RabbitDispatchTransport - RabbitMQ 发布已确认: publishId=42240538-118a-43b5-a857-c172f4a86170, businessMessageId=4b69324d-1fe8-4149-b816-30b0529088f9, exchange=, routingKey=security-model.m3.dispatch.retry.20261208172720.120s"
+    ]
+  },
+  "checks": {
+    "pythonAliveAfterCut": true,
+    "ownershipLossInWindow": true,
+    "unprovenRetentionLogged": true,
+    "worker1NotReadyDuringOutage": true,
+    "slotAHeldWhileOldPythonAlive": true,
+    "healthyWorkerCompletedNewTask": true,
+    "oldPythonExitedBeforeRelease": true,
+    "taskAConvergedExplicitlyFailed": true,
+    "pythonAStartedOnce": true,
+    "noImplicitReplayOfA": true,
+    "slotAReacquiredWithNewToken": true,
+    "staleWritebackAffectsZeroRows": true,
+    "validLeaseUntouchedByStaleRelease": true,
+    "currentTokenFenceNotEmpty": true,
+    "newOwnerNotSettledByStaleWrites": true,
+    "bothNewTasksSucceeded": true
+  },
+  "reacquiredOnSlotA": true,
+  "stopped": {
+    "at": "2026-12-08T09:32:01.432468+00:00",
+    "exitCode": 0,
+    "elapsedMs": 9313.3,
+    "stdout": "m2 load balancer stopped pid=38464\nforce stop requested; skip task drain check\napi stopped pid=11224\nstack stopped mode=rabbit schema=security_model_r4_m3_20261208j evidence=F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261208j\\m3-03-loss2\\api-a\\state-stopped-20261208-173156485.json\nforce stop requested; skip task drain check\napi stopped pid=13616\nstack stopped mode=rabbit schema=security_model_r4_m3_20261208j evidence=F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261208j\\m3-03-loss2\\api-b\\state-stopped-20261208-173158176.json\nforce stop requested; skip task drain check\nworker stopped pid=23432\nstack stopped mode=rabbit schema=security_model_r4_m3_20261208j evidence=F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261208j\\m3-03-loss2\\worker-1\\state-stopped-20261208-173159816.json\nforce stop requested; skip task drain check\nworker stopped pid=19296\nstack stopped mode=rabbit schema=security_model_r4_m3_20261208j evidence=F:\\Study\\postgraduate\\毕业论文\\security_model\\tmp\\deploy-stack\\security_model_r4_m3_20261208j\\m3-03-loss2\\worker-2\\state-stopped-20261208-173201323.json\nM2 stack stop requested state=tmp\\deploy-stack\\security_model_r4_m3_20261208j\\m3-03-loss2\n",
+    "stderr": ""
+  },
+  "timeline": [
+    {
+      "at": "2026-12-08T09:29:34.056155+00:00",
+      "elapsedSeconds": 0.37,
+      "event": "preconditions-ok",
+      "worker1DbPort": 3307,
+      "worker2DbPort": 3306,
+      "proxyListen": "127.0.0.1:3307"
+    },
+    {
+      "at": "2026-12-08T09:29:35.269139+00:00",
+      "elapsedSeconds": 1.58,
+      "event": "task-submitted",
+      "label": "A",
+      "taskId": "2130233315963756546",
+      "instance": "api-b"
+    },
+    {
+      "at": "2026-12-08T09:29:37.253959+00:00",
+      "elapsedSeconds": 3.57,
+      "event": "python-a-running",
+      "pid": 35648,
+      "runId": "4e735edd-ecf4-4e91-b8d0-1412dfd3b49b",
+      "leaseToken": "414d97c1-65e1-4470-957b-329b979b550a",
+      "fencingToken": 1
+    },
+    {
+      "at": "2026-12-08T09:29:43.370961+00:00",
+      "elapsedSeconds": 9.69,
+      "event": "link-severed",
+      "confirmed": true,
+      "mode": "sever"
+    },
+    {
+      "at": "2026-12-08T09:29:43.708991+00:00",
+      "elapsedSeconds": 10.02,
+      "event": "python-a-alive-at-cut",
+      "pid": 35648,
+      "alive": true
+    },
+    {
+      "at": "2026-12-08T09:29:51.372891+00:00",
+      "elapsedSeconds": 17.69,
+      "event": "ownership-loss-detected",
+      "secondsAfterCut": 8.0,
+      "detected": true
+    },
+    {
+      "at": "2026-12-08T09:29:52.233343+00:00",
+      "elapsedSeconds": 18.55,
+      "event": "unproven-ownership-logged",
+      "detected": true,
+      "pythonAlive": true
+    },
+    {
+      "at": "2026-12-08T09:29:52.247221+00:00",
+      "elapsedSeconds": 18.56,
+      "event": "worker1-readiness-during-outage",
+      "status": 503
+    },
+    {
+      "at": "2026-12-08T09:29:52.402937+00:00",
+      "elapsedSeconds": 18.72,
+      "event": "task-submitted",
+      "label": "B",
+      "taskId": "2130233388407775233",
+      "instance": "api-b"
+    },
+    {
+      "at": "2026-12-08T09:29:55.312927+00:00",
+      "elapsedSeconds": 21.63,
+      "event": "task-b-started",
+      "workerId": "worker-m3-w2",
+      "taskId": "2130233388407775233"
+    },
+    {
+      "at": "2026-12-08T09:29:55.551998+00:00",
+      "elapsedSeconds": 21.87,
+      "event": "slot-a-held-during-outage",
+      "taskId": "2130233315963756546",
+      "releasedAt": "",
+      "blockedAt": "",
+      "fencingToken": 1
+    },
+    {
+      "at": "2026-12-08T09:30:35.513582+00:00",
+      "elapsedSeconds": 61.83,
+      "event": "task-b-finished",
+      "status": "success"
+    },
+    {
+      "at": "2026-12-08T09:30:35.848664+00:00",
+      "elapsedSeconds": 62.16,
+      "event": "python-a-exited",
+      "markerPresent": true,
+      "pidGone": true,
+      "pythonAliveBeforeExit": true
+    },
+    {
+      "at": "2026-12-08T09:30:36.186068+00:00",
+      "elapsedSeconds": 62.5,
+      "event": "link-restored",
+      "confirmed": true
+    },
+    {
+      "at": "2026-12-08T09:30:43.081250+00:00",
+      "elapsedSeconds": 69.4,
+      "event": "slot-a-released",
+      "released": true,
+      "blockedReason": ""
+    },
+    {
+      "at": "2026-12-08T09:30:43.223223+00:00",
+      "elapsedSeconds": 69.54,
+      "event": "task-submitted",
+      "label": "C1",
+      "taskId": "2130233601633607682",
+      "instance": "api-b"
+    },
+    {
+      "at": "2026-12-08T09:30:45.356005+00:00",
+      "elapsedSeconds": 71.67,
+      "event": "task-submitted",
+      "label": "C2",
+      "taskId": "2130233610588446722",
+      "instance": "api-b"
+    },
+    {
+      "at": "2026-12-08T09:30:46.761846+00:00",
+      "elapsedSeconds": 73.08,
+      "event": "slot-a-reacquired",
+      "found": true,
+      "taskId": "2130233610588446722",
+      "fencingToken": 2
+    },
+    {
+      "at": "2026-12-08T09:30:47.723551+00:00",
+      "elapsedSeconds": 74.04,
+      "event": "stale-writeback-probed",
+      "progress": 0,
+      "finish": 0,
+      "fail": 0,
+      "release": 0,
+      "fenceMatchesCurrent": 1
+    },
+    {
+      "at": "2026-12-08T09:31:28.136055+00:00",
+      "elapsedSeconds": 114.45,
+      "event": "new-tasks-finished",
+      "c1": "success",
+      "c2": "success"
+    },
+    {
+      "at": "2026-12-08T09:31:52.100846+00:00",
+      "elapsedSeconds": 138.42,
+      "event": "task-a-converged",
+      "status": "failed",
+      "errorCode": "DISPATCH_UNCERTAIN_RECOVERY"
+    }
+  ],
+  "proxyEvents": [
+    "{\"at\": \"2026-12-08T17:06:15.858+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:50533\", \"liveConnections\": 2, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:06:15.905+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:51302\", \"liveConnections\": 3, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:06:15.952+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:51304\", \"liveConnections\": 4, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:06:15.996+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:51306\", \"liveConnections\": 5, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:21:04.528+08:00\", \"event\": \"sever\", \"liveConnections\": 5, \"target\": \"127.0.0.1:3306\"}",
+    "{\"at\": \"2026-12-08T17:21:04.529+08:00\", \"event\": \"close\", \"reason\": \"severed\", \"liveConnections\": 4}",
+    "{\"at\": \"2026-12-08T17:21:04.531+08:00\", \"event\": \"close\", \"reason\": \"severed\", \"liveConnections\": 3}",
+    "{\"at\": \"2026-12-08T17:21:04.532+08:00\", \"event\": \"close\", \"reason\": \"severed\", \"liveConnections\": 2}",
+    "{\"at\": \"2026-12-08T17:21:04.533+08:00\", \"event\": \"close\", \"reason\": \"severed\", \"liveConnections\": 1}",
+    "{\"at\": \"2026-12-08T17:21:04.534+08:00\", \"event\": \"close\", \"reason\": \"severed\", \"liveConnections\": 0}",
+    "{\"at\": \"2026-12-08T17:21:05.246+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:50611\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:05.274+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:50612\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:05.305+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:50613\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:05.352+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:50614\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:05.446+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:50615\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:05.615+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:50618\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:05.942+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:50619\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:06.594+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:65000\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:07.892+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:65003\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:10.456+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:65006\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:15.473+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:62299\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:20.482+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:62316\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:25.495+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:62346\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:30.503+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55212\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:35.517+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:61458\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:40.532+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:61476\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:45.541+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:60686\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:50.548+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:60702\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:21:53.995+08:00\", \"event\": \"forward\", \"liveConnections\": 0, \"target\": \"127.0.0.1:3306\"}",
+    "{\"at\": \"2026-12-08T17:21:55.555+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:60724\", \"liveConnections\": 1, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:21:55.602+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:60726\", \"liveConnections\": 2, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:21:55.662+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:60728\", \"liveConnections\": 3, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:21:55.725+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:60730\", \"liveConnections\": 4, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:22:16.073+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:59732\", \"liveConnections\": 5, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:23:35.913+08:00\", \"event\": \"close\", \"reason\": \"pump-ended\", \"liveConnections\": 4}",
+    "{\"at\": \"2026-12-08T17:23:35.915+08:00\", \"event\": \"close\", \"reason\": \"pump-ended\", \"liveConnections\": 0}",
+    "{\"at\": \"2026-12-08T17:23:35.915+08:00\", \"event\": \"close\", \"reason\": \"pump-ended\", \"liveConnections\": 0}",
+    "{\"at\": \"2026-12-08T17:23:35.915+08:00\", \"event\": \"close\", \"reason\": \"pump-ended\", \"liveConnections\": 0}",
+    "{\"at\": \"2026-12-08T17:23:35.915+08:00\", \"event\": \"close\", \"reason\": \"pump-ended\", \"liveConnections\": 0}",
+    "{\"at\": \"2026-12-08T17:28:26.179+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:59824\", \"liveConnections\": 1, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:28:26.499+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:59827\", \"liveConnections\": 2, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:28:26.544+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:59829\", \"liveConnections\": 3, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:28:26.592+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:59831\", \"liveConnections\": 4, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:28:26.639+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:59833\", \"liveConnections\": 5, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:29:43.307+08:00\", \"event\": \"sever\", \"liveConnections\": 5, \"target\": \"127.0.0.1:3306\"}",
+    "{\"at\": \"2026-12-08T17:29:43.309+08:00\", \"event\": \"close\", \"reason\": \"severed\", \"liveConnections\": 4}",
+    "{\"at\": \"2026-12-08T17:29:43.310+08:00\", \"event\": \"close\", \"reason\": \"severed\", \"liveConnections\": 3}",
+    "{\"at\": \"2026-12-08T17:29:43.311+08:00\", \"event\": \"close\", \"reason\": \"severed\", \"liveConnections\": 2}",
+    "{\"at\": \"2026-12-08T17:29:43.313+08:00\", \"event\": \"close\", \"reason\": \"severed\", \"liveConnections\": 1}",
+    "{\"at\": \"2026-12-08T17:29:43.314+08:00\", \"event\": \"close\", \"reason\": \"severed\", \"liveConnections\": 0}",
+    "{\"at\": \"2026-12-08T17:29:44.193+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55145\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:44.213+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55146\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:44.245+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55147\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:44.290+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55148\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:44.382+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55149\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:44.555+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55150\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:44.880+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55153\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:45.525+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55154\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:46.821+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55155\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:49.398+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55160\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:54.406+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55170\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:29:59.411+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:55197\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:30:04.429+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:62724\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:30:09.436+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:65433\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:30:14.443+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:65447\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:30:19.461+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:60317\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:30:24.477+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:60330\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:30:29.490+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:61388\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:30:34.502+08:00\", \"event\": \"refuse\", \"peer\": \"127.0.0.1:61402\", \"mode\": \"sever\"}",
+    "{\"at\": \"2026-12-08T17:30:35.950+08:00\", \"event\": \"forward\", \"liveConnections\": 0, \"target\": \"127.0.0.1:3306\"}",
+    "{\"at\": \"2026-12-08T17:30:39.511+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:52185\", \"liveConnections\": 1, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:30:39.557+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:52187\", \"liveConnections\": 2, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:30:39.607+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:52191\", \"liveConnections\": 3, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:30:39.652+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:52193\", \"liveConnections\": 4, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:30:39.700+08:00\", \"event\": \"connect\", \"peer\": \"127.0.0.1:52196\", \"liveConnections\": 5, \"mode\": \"forward\"}",
+    "{\"at\": \"2026-12-08T17:31:58.942+08:00\", \"event\": \"close\", \"reason\": \"pump-ended\", \"liveConnections\": 4}",
+    "{\"at\": \"2026-12-08T17:31:58.943+08:00\", \"event\": \"close\", \"reason\": \"pump-ended\", \"liveConnections\": 0}",
+    "{\"at\": \"2026-12-08T17:31:58.943+08:00\", \"event\": \"close\", \"reason\": \"pump-ended\", \"liveConnections\": 0}",
+    "{\"at\": \"2026-12-08T17:31:58.944+08:00\", \"event\": \"close\", \"reason\": \"pump-ended\", \"liveConnections\": 0}",
+    "{\"at\": \"2026-12-08T17:31:58.944+08:00\", \"event\": \"close\", \"reason\": \"pump-ended\", \"liveConnections\": 0}"
+  ],
+  "worker1LogTail": [
+    "\tat org.apache.ibatis.session.defaults.DefaultSqlSession.selectList(DefaultSqlSession.java:154)",
+    "\t... 27 common frames omitted",
+    "Caused by: java.sql.SQLTransientConnectionException: HikariPool-1 - Connection is not available, request timed out after 3000ms (total=0, active=0, idle=0, waiting=0)",
+    "\tat com.zaxxer.hikari.pool.HikariPool.createTimeoutException(HikariPool.java:709)",
+    "\tat com.zaxxer.hikari.pool.HikariPool.getConnection(HikariPool.java:188)",
+    "\tat com.zaxxer.hikari.pool.HikariPool.getConnection(HikariPool.java:146)",
+    "\tat com.zaxxer.hikari.HikariDataSource.getConnection(HikariDataSource.java:127)",
+    "\tat org.springframework.jdbc.datasource.DataSourceUtils.fetchConnection(DataSourceUtils.java:160)",
+    "\tat org.springframework.jdbc.datasource.DataSourceUtils.doGetConnection(DataSourceUtils.java:118)",
+    "\tat org.springframework.jdbc.datasource.DataSourceUtils.getConnection(DataSourceUtils.java:81)",
+    "\t... 39 common frames omitted",
+    "Caused by: com.mysql.cj.jdbc.exceptions.CommunicationsException: Communications link failure",
+    "",
+    "The last packet sent successfully to the server was 0 milliseconds ago. The driver has not received any packets from the server.",
+    "\tat com.mysql.cj.jdbc.exceptions.SQLError.createCommunicationsException(SQLError.java:165)",
+    "\tat com.mysql.cj.jdbc.exceptions.SQLExceptionsMapping.translateException(SQLExceptionsMapping.java:55)",
+    "\tat com.mysql.cj.jdbc.ConnectionImpl.createNewIO(ConnectionImpl.java:837)",
+    "\tat com.mysql.cj.jdbc.ConnectionImpl.<init>(ConnectionImpl.java:420)",
+    "\tat com.mysql.cj.jdbc.ConnectionImpl.getInstance(ConnectionImpl.java:238)",
+    "\tat com.mysql.cj.jdbc.NonRegisteringDriver.connect(NonRegisteringDriver.java:180)",
+    "\tat com.zaxxer.hikari.util.DriverDataSource.getConnection(DriverDataSource.java:139)",
+    "\tat com.zaxxer.hikari.pool.PoolBase.newConnection(PoolBase.java:368)",
+    "\tat com.zaxxer.hikari.pool.PoolBase.newPoolEntry(PoolBase.java:205)",
+    "\tat com.zaxxer.hikari.pool.HikariPool.createPoolEntry(HikariPool.java:483)",
+    "\tat com.zaxxer.hikari.pool.HikariPool$PoolEntryCreator.call(HikariPool.java:747)",
+    "\tat com.zaxxer.hikari.pool.HikariPool$PoolEntryCreator.call(HikariPool.java:726)",
+    "\tat java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)",
+    "\t... 3 common frames omitted",
+    "Caused by: com.mysql.cj.exceptions.CJCommunicationsException: Communications link failure",
+    "",
+    "The last packet sent successfully to the server was 0 milliseconds ago. The driver has not received any packets from the server.",
+    "\tat java.base/jdk.internal.reflect.DirectConstructorHandleAccessor.newInstance(DirectConstructorHandleAccessor.java:67)",
+    "\tat java.base/java.lang.reflect.Constructor.newInstanceWithCaller(Constructor.java:500)",
+    "\tat java.base/java.lang.reflect.Constructor.newInstance(Constructor.java:484)",
+    "\tat com.mysql.cj.exceptions.ExceptionFactory.createException(ExceptionFactory.java:52)",
+    "\tat com.mysql.cj.exceptions.ExceptionFactory.createException(ExceptionFactory.java:95)",
+    "\tat com.mysql.cj.exceptions.ExceptionFactory.createException(ExceptionFactory.java:140)",
+    "\tat com.mysql.cj.exceptions.ExceptionFactory.createCommunicationsException(ExceptionFactory.java:156)",
+    "\tat com.mysql.cj.protocol.a.NativeProtocol.readMessage(NativeProtocol.java:592)",
+    "\tat com.mysql.cj.protocol.a.NativeProtocol.readServerCapabilities(NativeProtocol.java:516)",
+    "\tat com.mysql.cj.protocol.a.NativeProtocol.beforeHandshake(NativeProtocol.java:411)",
+    "\tat com.mysql.cj.protocol.a.NativeProtocol.connect(NativeProtocol.java:1331)",
+    "\tat com.mysql.cj.NativeSession.connect(NativeSession.java:155)",
+    "\tat com.mysql.cj.jdbc.ConnectionImpl.connectOneTryOnly(ConnectionImpl.java:961)",
+    "\tat com.mysql.cj.jdbc.ConnectionImpl.createNewIO(ConnectionImpl.java:825)",
+    "\t... 13 common frames omitted",
+    "Caused by: java.io.EOFException: Can not read response from server. Expected to read 4 bytes, read 0 bytes before connection was unexpectedly lost.",
+    "\tat com.mysql.cj.protocol.FullReadInputStream.readFully(FullReadInputStream.java:58)",
+    "\tat com.mysql.cj.protocol.a.SimplePacketReader.readHeaderLocal(SimplePacketReader.java:72)",
+    "\tat com.mysql.cj.protocol.a.SimplePacketReader.readHeader(SimplePacketReader.java:54)",
+    "\tat com.mysql.cj.protocol.a.SimplePacketReader.readHeader(SimplePacketReader.java:36)",
+    "\tat com.mysql.cj.protocol.a.NativeProtocol.readMessage(NativeProtocol.java:586)",
+    "\t... 19 common frames omitted",
+    "2026-12-08 17:30:39.010 ERROR [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 归属租约已丢失，停止消费并关闭调度门",
+    "2026-12-08 17:30:39.519 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerOwnershipLease - Worker 归属租约已取得: lock=security_model_r4_worker_w1",
+    "2026-12-08 17:30:39.520 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 归属连接已恢复，重新执行恢复扫描后再开放消费",
+    "2026-12-08 17:30:39.577 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.t.DispatchRecoveryCoordinator - 存在未终态消费账本，恢复不接管: taskId=2130233315963756546, runId=4e735edd-ecf4-4e91-b8d0-1412dfd3b49b",
+    "2026-12-08 17:30:39.581 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.t.DispatchRecoveryCoordinator - 启动调度恢复完成: scanned=1, replayed=0, converged=0, deferred=1, errors=0, safeToConsume=true, quarantined=0, failedTasks=[]",
+    "2026-12-08 17:30:39.603 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 消费容器已在恢复完成后启动",
+    "2026-12-08 17:30:39.603 INFO  [requestId=none] [taskId=none runId=none attempt=none] c.s.a.task.WorkerConsumerLifecycle - Worker 归属恢复完成，消费已重新开放"
+  ]
+}

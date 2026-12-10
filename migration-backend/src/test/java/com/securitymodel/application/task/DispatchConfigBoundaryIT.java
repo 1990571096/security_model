@@ -68,6 +68,8 @@ class DispatchConfigBoundaryIT {
     private com.securitymodel.infrastructure.persistence.mapper.PreDefenseTaskMapper taskMapper;
     @Autowired
     private com.securitymodel.infrastructure.executor.AttemptProcessRegistry processRegistry;
+    @Autowired
+    private GpuLeaseService gpuLeaseService;
 
     @DynamicPropertySource
     static void properties(DynamicPropertyRegistry registry) {
@@ -121,10 +123,10 @@ class DispatchConfigBoundaryIT {
 
         DispatchMessageHandler handler = new DispatchMessageHandler(
                 new DispatchRuntimePolicy("rabbit", "worker"), outboxService, consumptionService,
-                intentService, dispatchCoordinator, taskMapper, processRegistry,
+                intentService, dispatchCoordinator, taskMapper, processRegistry, gpuLeaseService,
                 mock(DispatchTransport.class), objectMapper,
                 mock(com.securitymodel.infrastructure.observability.DispatchMetrics.class),
-                "config-boundary-worker", 300, 3);
+                "config-boundary-worker", 300, 3, 1);
 
         assertEquals(DispatchMessageHandler.Action.ACK, handler.handle(payload(event), 0));
         assertTaskFailedWith(WORKER_TASK_ID, "EXECUTOR_NOT_CONFIGURED");

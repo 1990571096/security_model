@@ -1,0 +1,480 @@
+{
+  "checkId": "M4-02-same-attempt-republish",
+  "capturedAt": "2026-12-10T09:55:11",
+  "taskId": "2130843424855232514",
+  "runId": "a78ab351-226c-4c9e-8852-2baba01949c0",
+  "attempt": 1,
+  "messageId": "c7a6b0fb-fb58-4aaa-bca9-8a2110389890",
+  "preconditions": {
+    "taskRowCount": 1,
+    "taskStatus": "running",
+    "taskRunId": "a78ab351-226c-4c9e-8852-2baba01949c0",
+    "taskAttempt": "1",
+    "intentRowCount": 1,
+    "intentStatus": "pending",
+    "outboxRowCount": 1,
+    "outboxStatus": "published",
+    "publishAttemptsBefore": "1",
+    "consumptionId": "NULL",
+    "ledgerRowsForMessage": 0,
+    "queue": {
+      "security-model.m4.dispatch.worker.20261210": {
+        "ready": 0,
+        "consumers": 1
+      }
+    }
+  },
+  "before": {
+    "tag": "strict-before-republish",
+    "capturedAt": "2026-12-10T09:55:11",
+    "queue": {
+      "security-model.m4.dispatch.worker.20261210": {
+        "ready": 0,
+        "consumers": 1
+      }
+    },
+    "tasks": [
+      {
+        "task_id": "1",
+        "status": "success",
+        "progress": "100",
+        "current_run_id": "NULL",
+        "current_attempt": "NULL"
+      },
+      {
+        "task_id": "2",
+        "status": "success",
+        "progress": "100",
+        "current_run_id": "NULL",
+        "current_attempt": "NULL"
+      },
+      {
+        "task_id": "3",
+        "status": "failed",
+        "progress": "0",
+        "current_run_id": "NULL",
+        "current_attempt": "NULL"
+      },
+      {
+        "task_id": "4",
+        "status": "failed",
+        "progress": "0",
+        "current_run_id": "NULL",
+        "current_attempt": "NULL"
+      },
+      {
+        "task_id": "2130829241581334530",
+        "status": "success",
+        "progress": "100",
+        "current_run_id": "19fabb6c-77d6-4cb0-884f-84a1d264a537",
+        "current_attempt": "3"
+      },
+      {
+        "task_id": "2130843424855232514",
+        "status": "running",
+        "progress": "1",
+        "current_run_id": "a78ab351-226c-4c9e-8852-2baba01949c0",
+        "current_attempt": "1"
+      }
+    ],
+    "outbox": [
+      {
+        "outbox_id": "1",
+        "message_id": "9a969379-f3b8-11f1-8e5e-244bfe663f32",
+        "task_id": "1",
+        "run_id": "m4-restore-pending-20261209",
+        "attempt": "1",
+        "status": "published",
+        "publish_attempts": "1",
+        "published_at": "2026-12-09 18:09:21.803",
+        "last_error": "NULL"
+      },
+      {
+        "outbox_id": "2",
+        "message_id": "691fa116-a603-4ab1-9783-d37a2ce772f7",
+        "task_id": "2130829241581334530",
+        "run_id": "e7d1e50f-dd95-452a-983f-c754f4719477",
+        "attempt": "1",
+        "status": "published",
+        "publish_attempts": "2",
+        "published_at": "2026-12-10 08:58:50.675",
+        "last_error": "NULL"
+      },
+      {
+        "outbox_id": "3",
+        "message_id": "cf1ac402-7a03-4950-8f5b-da3733d99cbb",
+        "task_id": "2130829241581334530",
+        "run_id": "5c702fae-d0d0-4ef3-81d0-65f8678f0d19",
+        "attempt": "2",
+        "status": "published",
+        "publish_attempts": "1",
+        "published_at": "2026-12-10 08:59:08.999",
+        "last_error": "NULL"
+      },
+      {
+        "outbox_id": "4",
+        "message_id": "e3a3c29c-60d7-4a6c-89a5-98f3255b4089",
+        "task_id": "2130829241581334530",
+        "run_id": "19fabb6c-77d6-4cb0-884f-84a1d264a537",
+        "attempt": "3",
+        "status": "published",
+        "publish_attempts": "1",
+        "published_at": "2026-12-10 09:03:43.749",
+        "last_error": "NULL"
+      },
+      {
+        "outbox_id": "5",
+        "message_id": "c7a6b0fb-fb58-4aaa-bca9-8a2110389890",
+        "task_id": "2130843424855232514",
+        "run_id": "a78ab351-226c-4c9e-8852-2baba01949c0",
+        "attempt": "1",
+        "status": "published",
+        "publish_attempts": "1",
+        "published_at": "2026-12-10 09:53:58.945",
+        "last_error": "NULL"
+      }
+    ],
+    "intents": [
+      {
+        "intent_id": "1",
+        "task_id": "1",
+        "run_id": "m4-restore-pending-20261209",
+        "attempt": "1",
+        "status": "abandoned",
+        "error_code": "DISPATCH_TASK_NOT_RUNNING",
+        "submitted_at": "NULL"
+      },
+      {
+        "intent_id": "2",
+        "task_id": "2130829241581334530",
+        "run_id": "e7d1e50f-dd95-452a-983f-c754f4719477",
+        "attempt": "1",
+        "status": "abandoned",
+        "error_code": "DISPATCH_SNAPSHOT_CHANGED",
+        "submitted_at": "NULL"
+      },
+      {
+        "intent_id": "3",
+        "task_id": "2130829241581334530",
+        "run_id": "5c702fae-d0d0-4ef3-81d0-65f8678f0d19",
+        "attempt": "2",
+        "status": "abandoned",
+        "error_code": "DISPATCH_SNAPSHOT_CHANGED",
+        "submitted_at": "NULL"
+      },
+      {
+        "intent_id": "4",
+        "task_id": "2130829241581334530",
+        "run_id": "19fabb6c-77d6-4cb0-884f-84a1d264a537",
+        "attempt": "3",
+        "status": "submitted",
+        "error_code": "NULL",
+        "submitted_at": "2026-12-10 09:03:47.066"
+      },
+      {
+        "intent_id": "5",
+        "task_id": "2130843424855232514",
+        "run_id": "a78ab351-226c-4c9e-8852-2baba01949c0",
+        "attempt": "1",
+        "status": "pending",
+        "error_code": "NULL",
+        "submitted_at": "NULL"
+      }
+    ],
+    "exports": [
+      {
+        "export_id": "1",
+        "task_id": "1",
+        "status": "failed",
+        "progress": "0",
+        "error_code": "EXPORT_INTERRUPTED",
+        "file_path": "NULL"
+      }
+    ],
+    "consumption": [
+      {
+        "message_id": "691fa116-a603-4ab1-9783-d37a2ce772f7",
+        "task_id": "2130829241581334530",
+        "run_id": "e7d1e50f-dd95-452a-983f-c754f4719477",
+        "attempt": "1",
+        "status": "terminal",
+        "outcome": "failed",
+        "error_code": "TASK_FAILED"
+      },
+      {
+        "message_id": "cf1ac402-7a03-4950-8f5b-da3733d99cbb",
+        "task_id": "2130829241581334530",
+        "run_id": "5c702fae-d0d0-4ef3-81d0-65f8678f0d19",
+        "attempt": "2",
+        "status": "terminal",
+        "outcome": "failed",
+        "error_code": "TASK_FAILED"
+      },
+      {
+        "message_id": "e3a3c29c-60d7-4a6c-89a5-98f3255b4089",
+        "task_id": "2130829241581334530",
+        "run_id": "19fabb6c-77d6-4cb0-884f-84a1d264a537",
+        "attempt": "3",
+        "status": "terminal",
+        "outcome": "success",
+        "error_code": "TASK_SUCCESS"
+      }
+    ],
+    "pythonStarts": 2
+  },
+  "updateSql": "update security_model_r4_m4restore_if_20261210.sys_dispatch_outbox set status='failed', next_at=date_add(now(3), interval 1 second), last_error='M4RESTORE_LEDGER_REPUBLISH_STRICT', updated_at=now(3) where outbox_id=5 and task_id=2130843424855232514 and run_id='a78ab351-226c-4c9e-8852-2baba01949c0' and attempt=1 and status='published'; select row_count();",
+  "affectedRows": 1,
+  "republished": {
+    "status": "published",
+    "publish_attempts": "2",
+    "published_at": "2026-12-10 09:55:17.729"
+  },
+  "after": {
+    "tag": "strict-after-republish",
+    "capturedAt": "2026-12-10T09:55:22",
+    "queue": {
+      "security-model.m4.dispatch.worker.20261210": {
+        "ready": 0,
+        "consumers": 1
+      }
+    },
+    "tasks": [
+      {
+        "task_id": "1",
+        "status": "success",
+        "progress": "100",
+        "current_run_id": "NULL",
+        "current_attempt": "NULL"
+      },
+      {
+        "task_id": "2",
+        "status": "success",
+        "progress": "100",
+        "current_run_id": "NULL",
+        "current_attempt": "NULL"
+      },
+      {
+        "task_id": "3",
+        "status": "failed",
+        "progress": "0",
+        "current_run_id": "NULL",
+        "current_attempt": "NULL"
+      },
+      {
+        "task_id": "4",
+        "status": "failed",
+        "progress": "0",
+        "current_run_id": "NULL",
+        "current_attempt": "NULL"
+      },
+      {
+        "task_id": "2130829241581334530",
+        "status": "success",
+        "progress": "100",
+        "current_run_id": "19fabb6c-77d6-4cb0-884f-84a1d264a537",
+        "current_attempt": "3"
+      },
+      {
+        "task_id": "2130843424855232514",
+        "status": "success",
+        "progress": "100",
+        "current_run_id": "a78ab351-226c-4c9e-8852-2baba01949c0",
+        "current_attempt": "1"
+      }
+    ],
+    "outbox": [
+      {
+        "outbox_id": "1",
+        "message_id": "9a969379-f3b8-11f1-8e5e-244bfe663f32",
+        "task_id": "1",
+        "run_id": "m4-restore-pending-20261209",
+        "attempt": "1",
+        "status": "published",
+        "publish_attempts": "1",
+        "published_at": "2026-12-09 18:09:21.803",
+        "last_error": "NULL"
+      },
+      {
+        "outbox_id": "2",
+        "message_id": "691fa116-a603-4ab1-9783-d37a2ce772f7",
+        "task_id": "2130829241581334530",
+        "run_id": "e7d1e50f-dd95-452a-983f-c754f4719477",
+        "attempt": "1",
+        "status": "published",
+        "publish_attempts": "2",
+        "published_at": "2026-12-10 08:58:50.675",
+        "last_error": "NULL"
+      },
+      {
+        "outbox_id": "3",
+        "message_id": "cf1ac402-7a03-4950-8f5b-da3733d99cbb",
+        "task_id": "2130829241581334530",
+        "run_id": "5c702fae-d0d0-4ef3-81d0-65f8678f0d19",
+        "attempt": "2",
+        "status": "published",
+        "publish_attempts": "1",
+        "published_at": "2026-12-10 08:59:08.999",
+        "last_error": "NULL"
+      },
+      {
+        "outbox_id": "4",
+        "message_id": "e3a3c29c-60d7-4a6c-89a5-98f3255b4089",
+        "task_id": "2130829241581334530",
+        "run_id": "19fabb6c-77d6-4cb0-884f-84a1d264a537",
+        "attempt": "3",
+        "status": "published",
+        "publish_attempts": "1",
+        "published_at": "2026-12-10 09:03:43.749",
+        "last_error": "NULL"
+      },
+      {
+        "outbox_id": "5",
+        "message_id": "c7a6b0fb-fb58-4aaa-bca9-8a2110389890",
+        "task_id": "2130843424855232514",
+        "run_id": "a78ab351-226c-4c9e-8852-2baba01949c0",
+        "attempt": "1",
+        "status": "published",
+        "publish_attempts": "2",
+        "published_at": "2026-12-10 09:55:17.729",
+        "last_error": "NULL"
+      }
+    ],
+    "intents": [
+      {
+        "intent_id": "1",
+        "task_id": "1",
+        "run_id": "m4-restore-pending-20261209",
+        "attempt": "1",
+        "status": "abandoned",
+        "error_code": "DISPATCH_TASK_NOT_RUNNING",
+        "submitted_at": "NULL"
+      },
+      {
+        "intent_id": "2",
+        "task_id": "2130829241581334530",
+        "run_id": "e7d1e50f-dd95-452a-983f-c754f4719477",
+        "attempt": "1",
+        "status": "abandoned",
+        "error_code": "DISPATCH_SNAPSHOT_CHANGED",
+        "submitted_at": "NULL"
+      },
+      {
+        "intent_id": "3",
+        "task_id": "2130829241581334530",
+        "run_id": "5c702fae-d0d0-4ef3-81d0-65f8678f0d19",
+        "attempt": "2",
+        "status": "abandoned",
+        "error_code": "DISPATCH_SNAPSHOT_CHANGED",
+        "submitted_at": "NULL"
+      },
+      {
+        "intent_id": "4",
+        "task_id": "2130829241581334530",
+        "run_id": "19fabb6c-77d6-4cb0-884f-84a1d264a537",
+        "attempt": "3",
+        "status": "submitted",
+        "error_code": "NULL",
+        "submitted_at": "2026-12-10 09:03:47.066"
+      },
+      {
+        "intent_id": "5",
+        "task_id": "2130843424855232514",
+        "run_id": "a78ab351-226c-4c9e-8852-2baba01949c0",
+        "attempt": "1",
+        "status": "submitted",
+        "error_code": "NULL",
+        "submitted_at": "2026-12-10 09:55:21.007"
+      }
+    ],
+    "exports": [
+      {
+        "export_id": "1",
+        "task_id": "1",
+        "status": "failed",
+        "progress": "0",
+        "error_code": "EXPORT_INTERRUPTED",
+        "file_path": "NULL"
+      }
+    ],
+    "consumption": [
+      {
+        "message_id": "691fa116-a603-4ab1-9783-d37a2ce772f7",
+        "task_id": "2130829241581334530",
+        "run_id": "e7d1e50f-dd95-452a-983f-c754f4719477",
+        "attempt": "1",
+        "status": "terminal",
+        "outcome": "failed",
+        "error_code": "TASK_FAILED"
+      },
+      {
+        "message_id": "cf1ac402-7a03-4950-8f5b-da3733d99cbb",
+        "task_id": "2130829241581334530",
+        "run_id": "5c702fae-d0d0-4ef3-81d0-65f8678f0d19",
+        "attempt": "2",
+        "status": "terminal",
+        "outcome": "failed",
+        "error_code": "TASK_FAILED"
+      },
+      {
+        "message_id": "e3a3c29c-60d7-4a6c-89a5-98f3255b4089",
+        "task_id": "2130829241581334530",
+        "run_id": "19fabb6c-77d6-4cb0-884f-84a1d264a537",
+        "attempt": "3",
+        "status": "terminal",
+        "outcome": "success",
+        "error_code": "TASK_SUCCESS"
+      },
+      {
+        "message_id": "c7a6b0fb-fb58-4aaa-bca9-8a2110389890",
+        "task_id": "2130843424855232514",
+        "run_id": "a78ab351-226c-4c9e-8852-2baba01949c0",
+        "attempt": "1",
+        "status": "terminal",
+        "outcome": "success",
+        "error_code": "TASK_SUCCESS"
+      }
+    ],
+    "pythonStarts": 4
+  },
+  "final": {
+    "status": "success",
+    "runId": "a78ab351-226c-4c9e-8852-2baba01949c0",
+    "attempt": 1,
+    "progress": 100,
+    "pythonStarts": 1,
+    "pythonStartEvents": [
+      {
+        "schemaVersion": 1,
+        "workerId": "worker-m4-restore-w1",
+        "taskId": "2130843424855232514",
+        "runId": "a78ab351-226c-4c9e-8852-2baba01949c0",
+        "attempt": 1,
+        "gpuSlotId": "m4-restore-slot-a",
+        "pid": 12232,
+        "event": "start",
+        "at": "2026-12-10T01:55:17.847356+00:00"
+      }
+    ],
+    "ledgerRows": 1,
+    "ledger": [
+      {
+        "message_id": "c7a6b0fb-fb58-4aaa-bca9-8a2110389890",
+        "task_id": "2130843424855232514",
+        "run_id": "a78ab351-226c-4c9e-8852-2baba01949c0",
+        "attempt": "1",
+        "status": "terminal",
+        "outcome": "success",
+        "error_code": "TASK_SUCCESS"
+      }
+    ]
+  },
+  "assertions": {
+    "taskSuccess": true,
+    "runIdUnchanged": true,
+    "attemptUnchanged": true,
+    "pythonStartedOnce": true,
+    "singleTerminalSuccessLedger": true,
+    "affectedExactlyOneRow": true
+  },
+  "passed": true
+}
