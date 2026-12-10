@@ -6,7 +6,7 @@ import com.securitymodel.application.audit.OperationAuditService;
 import com.securitymodel.application.resource.ResourceQueryService;
 import com.securitymodel.application.task.AfterCommitTaskDispatcher;
 import com.securitymodel.application.task.ExecutionFingerprintService;
-import com.securitymodel.application.task.LddConfigurationPolicy;
+import com.securitymodel.application.task.VabConfigurationPolicy;
 import com.securitymodel.application.task.PreDefenseTaskCommandService;
 import com.securitymodel.application.task.RequestIdempotencyService;
 import com.securitymodel.application.task.TaskAccessGuard;
@@ -247,7 +247,7 @@ class OwnershipHttpContractTest {
                 taskMapper,
                 resourceQueryService,
                 mock(DefenseTaskExecutor.class),
-                mock(LddConfigurationPolicy.class),
+                mock(VabConfigurationPolicy.class),
                 quotaPolicy,
                 mock(com.securitymodel.application.task.GpuLeaseService.class),
                 mock(ExecutionFingerprintService.class),

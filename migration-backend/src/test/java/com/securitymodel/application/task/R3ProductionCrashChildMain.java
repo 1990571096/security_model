@@ -13,7 +13,7 @@ import com.securitymodel.infrastructure.executor.AttemptProcessRegistry;
 import com.securitymodel.infrastructure.executor.DefenseTaskExecutor;
 import com.securitymodel.infrastructure.executor.ExecutorArtifactPolicy;
 import com.securitymodel.infrastructure.executor.ExecutorProcessGuard;
-import com.securitymodel.infrastructure.executor.PythonLddTaskExecutor;
+import com.securitymodel.infrastructure.executor.PythonDefenseTaskExecutor;
 import com.securitymodel.infrastructure.observability.TaskRuntimeMetrics;
 import com.securitymodel.infrastructure.persistence.mapper.AlgorithmMapper;
 import com.securitymodel.infrastructure.persistence.mapper.DatasetMapper;
@@ -121,7 +121,7 @@ public final class R3ProductionCrashChildMain {
             pool.setQueueCapacity(4);
             pool.setThreadNamePrefix("r3-production-crash-");
             pool.initialize();
-            PythonLddTaskExecutor realExecutor = new PythonLddTaskExecutor(
+            PythonDefenseTaskExecutor realExecutor = new PythonDefenseTaskExecutor(
                     taskMapper, objectMapper, fingerprints, leases,
                     new ExecutorArtifactPolicy(objectMapper, 1024 * 1024),
                     registry, new ExecutorProcessGuard(objectMapper),

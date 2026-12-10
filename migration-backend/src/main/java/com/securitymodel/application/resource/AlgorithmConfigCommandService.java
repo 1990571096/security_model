@@ -2,8 +2,9 @@ package com.securitymodel.application.resource;
 
 import com.securitymodel.application.audit.CurrentUserService;
 import com.securitymodel.application.audit.OperationAuditService;
-import com.securitymodel.application.task.LddConfigurationPolicy;
+import com.securitymodel.application.task.VabConfigurationPolicy;
 import com.securitymodel.domain.algorithm.Algorithm;
+import com.securitymodel.domain.algorithm.VabAlgorithm;
 import com.securitymodel.infrastructure.cache.ResourceCatalogCache;
 import com.securitymodel.infrastructure.persistence.mapper.AlgorithmMapper;
 import jakarta.validation.constraints.NotBlank;
@@ -23,15 +24,13 @@ import java.time.LocalDateTime;
 @Service
 public class AlgorithmConfigCommandService {
 
-    private static final String LDD_IMPLEMENTATION = "vab://pre-defense/ldd";
-
     private final AlgorithmMapper algorithms;
-    private final LddConfigurationPolicy policy;
+    private final VabConfigurationPolicy policy;
     private final CurrentUserService currentUser;
     private final OperationAuditService audit;
     private final ResourceCatalogCache cache;
 
-    public AlgorithmConfigCommandService(AlgorithmMapper algorithms, LddConfigurationPolicy policy,
+    public AlgorithmConfigCommandService(AlgorithmMapper algorithms, VabConfigurationPolicy policy,
                                          CurrentUserService currentUser, OperationAuditService audit,
                                          ResourceCatalogCache cache) {
         this.algorithms = algorithms;
@@ -51,9 +50,8 @@ public class AlgorithmConfigCommandService {
             throw new ResourceNotFoundException("算法不存在");
         }
         String normalized = policy.normalizeObject(input.defaultConfig(), "算法默认参数");
-        if (LDD_IMPLEMENTATION.equals(algorithm.getImplementationPath())) {
-            policy.mergeAndValidate(normalized, null, null);
-        }
+        VabAlgorithm.fromPath(algorithm.getImplementationPath()).ifPresent(
+                implementation -> policy.normalizeAndValidate(implementation, normalized, null, null, null));
         algorithm.setDefaultConfig(normalized);
         algorithm.setUpdateBy(currentUser.username());
         algorithm.setUpdateTime(LocalDateTime.now());

@@ -36,9 +36,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
 @Service
-public class PythonLddTaskExecutor implements DefenseTaskExecutor {
+public class PythonDefenseTaskExecutor implements DefenseTaskExecutor {
 
-    private static final Logger log = LoggerFactory.getLogger(PythonLddTaskExecutor.class);
+    private static final Logger log = LoggerFactory.getLogger(PythonDefenseTaskExecutor.class);
 
     private final PreDefenseTaskMapper taskMapper;
     private final ObjectMapper objectMapper;
@@ -66,12 +66,12 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         try {
             Path workingDirectory = Path.of(workspace).toAbsolutePath().normalize();
             if (!processRegistry.matchesWorkspace(workingDirectory)) {
-                log.warn("LDD 执行器校验失败: workspace 不匹配 configured={}", workingDirectory);
+                log.warn("Python 防御执行器校验失败: workspace 不匹配 configured={}", workingDirectory);
                 return false;
             }
             Path script = workingDirectory.resolve(pythonScript);
             if (!Files.isRegularFile(script) || !Files.isReadable(script)) {
-                log.warn("LDD 执行器校验失败: script 不可读 path={}", script);
+                log.warn("Python 防御执行器校验失败: script 不可读 path={}", script);
                 return false;
             }
             // A bare interpreter name is resolved by the operating system on launch.
@@ -80,17 +80,17 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
             boolean resolvedExecutable = Files.isExecutable(workingDirectory.resolve(executable))
                     && Files.isRegularFile(workingDirectory.resolve(executable));
             if (!bare && !resolvedExecutable) {
-                log.warn("LDD 执行器校验失败: executable 无效 path={}", workingDirectory.resolve(executable));
+                log.warn("Python 防御执行器校验失败: executable 无效 path={}", workingDirectory.resolve(executable));
                 return false;
             }
             return true;
         } catch (java.nio.file.InvalidPathException exception) {
-            log.warn("LDD 执行器校验失败: 路径无效", exception);
+            log.warn("Python 防御执行器校验失败: 路径无效", exception);
             return false;
         }
     }
 
-    public PythonLddTaskExecutor(
+    public PythonDefenseTaskExecutor(
             PreDefenseTaskMapper taskMapper,
             ObjectMapper objectMapper,
             ExecutionFingerprintService fingerprintService,
@@ -113,7 +113,7 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         this.pythonExecutable = pythonExecutable;
         this.pythonScript = pythonScript;
         this.timeoutSeconds = timeoutSeconds;
-        log.info("LDD 执行器配置: executable={}, script={}, workspace={}",
+        log.info("Python 防御执行器配置: executable={}, script={}, workspace={}",
                 pythonExecutable, pythonScript, fingerprintService.getWorkspace());
     }
 
@@ -159,18 +159,19 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
             throw exception;
         } catch (CanceledException exception) {
             metricOutcome = "canceled";
-            log.info("LDD task canceled: taskId={}, runId={}", request.getTaskId(), request.getRunId());
+            log.info("Defense task canceled: taskId={}, runId={}", request.getTaskId(), request.getRunId());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
             metricOutcome = "interrupted";
             if (!isCanceled(request)) {
-                fail(request, context, startedAt, "TASK_INTERRUPTED", "LDD 执行线程被中断");
+                fail(request, context, startedAt, "TASK_INTERRUPTED", "防御任务执行线程被中断");
             }
         } catch (Exception exception) {
             metricOutcome = "failed";
             if (!isCanceled(request)) {
                 fail(request, context, startedAt, classify(exception), stripCode(exception.getMessage()));
-                log.error("LDD task failed: taskId={}, runId={}", request.getTaskId(), request.getRunId(), exception);
+                log.error("Defense task failed: taskId={}, runId={}, attempt={}",
+                        request.getTaskId(), request.getRunId(), request.getAttempt(), exception);
             } else {
                 metricOutcome = "canceled";
             }
@@ -453,7 +454,7 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
                 throw new CanceledException();
             }
             if (outcome == PythonProcessWaiter.Outcome.TIMED_OUT) {
-                throw new IllegalStateException("TASK_TIMEOUT: LDD 执行超过 " + timeoutSeconds + " 秒");
+                throw new IllegalStateException("TASK_TIMEOUT: 防御任务执行超过 " + timeoutSeconds + " 秒");
             }
             String result = readIfExists(context.resultFile);
             if (process.exitValue() != 0 && !isFailedResult(result)) {
@@ -545,7 +546,7 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
             int progress = Math.max(0, Math.min(99, snapshot.get("progress").asInt()));
             updateProgress(request, progress);
         } catch (Exception exception) {
-            log.debug("Ignore malformed LDD progress snapshot: {}", progressFile, exception);
+            log.debug("Ignore malformed defense progress snapshot: {}", progressFile, exception);
         }
     }
 
@@ -578,14 +579,14 @@ public class PythonLddTaskExecutor implements DefenseTaskExecutor {
         result.put("executor", "spring-boot-python-process");
         result.put("stage", "pre_defense");
         result.put("status", "failed");
-        result.put("message", "LDD 执行失败");
+        result.put("message", "防御任务执行失败");
         result.put("run_id", request.getRunId());
         result.put("attempt", request.getAttempt());
         result.put("error_code", errorCode);
         // Never persist the raw exception/stderr: it can contain paths, commands and
         // sample markers. The exact detail stays in the server log.
         result.put("failure_reason", com.securitymodel.application.task.TaskFailureMessages.forCode(errorCode));
-        log.warn("LDD execution failed: taskId={}, runId={}, errorCode={}",
+        log.warn("Defense execution failed: taskId={}, runId={}, errorCode={}",
                 request.getTaskId(), request.getRunId(), errorCode);
         result.put("started_at", startedAt);
         result.put("finished_at", OffsetDateTime.now().toString());

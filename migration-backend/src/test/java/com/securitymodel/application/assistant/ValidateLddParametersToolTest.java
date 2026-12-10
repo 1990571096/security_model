@@ -29,7 +29,8 @@ class ValidateLddParametersToolTest {
         ObjectNode preview = objectMapper.createObjectNode().put("configFingerprint", "fp");
         preview.set("finalParameters", finalParameters);
         preview.putObject("dataset").put("datasetId", 4).put("name", "cifar10");
-        preview.putObject("algorithm").put("algorithmId", 14).put("name", "LDD");
+        preview.putObject("algorithm").put("algorithmId", 14).put("name", "LDD")
+                .put("implementationPath", "vab://pre-defense/ldd");
         when(commandService.plan(any(PreDefenseTaskCommand.class))).thenReturn(
                 new TaskExecutionPlan("fp", finalParameters, preview));
 
@@ -46,6 +47,18 @@ class ValidateLddParametersToolTest {
         assertFalse(result.data().path("normalizedParameters").has("data_path"));
         assertFalse(result.data().path("confirmationCreated").asBoolean());
         assertEquals("none", result.data().path("sideEffect").asText());
+    }
+
+    @Test
+    void lddToolRejectsAnotherRunnableAlgorithm() {
+        PreDefenseTaskCommandService commandService = mock(PreDefenseTaskCommandService.class);
+        ObjectNode preview = objectMapper.createObjectNode();
+        preview.putObject("algorithm").put("implementationPath", "vab://pre-defense/abl");
+        when(commandService.plan(any(PreDefenseTaskCommand.class))).thenReturn(
+                new TaskExecutionPlan("fp", objectMapper.createObjectNode(), preview));
+        AssistantToolResult result = new ValidateLddParametersTool(commandService, objectMapper)
+                .execute(objectMapper.createObjectNode().put("datasetId", 4).put("algorithmId", 15));
+        assertEquals("NOT_LDD_ALGORITHM", result.data().path("code").asText());
     }
 
     @Test

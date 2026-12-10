@@ -8,7 +8,7 @@ import java.util.function.Consumer;
 
 /**
  * Runs a launch task after the transaction commits. The task itself is expected to be
- * asynchronous at its own boundary (for LDD that is {@code PythonLddTaskExecutor}'s
+ * asynchronous at its own boundary (for LDD that is {@code PythonDefenseTaskExecutor}'s
  * {@code @Async("taskAsync")}); this class deliberately does not submit to the same pool
  * again, otherwise accepting an execution consumes two pool slots and can starve
  * cancellation.

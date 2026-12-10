@@ -36,7 +36,7 @@ import static org.mockito.Mockito.verify;
  * R2-07: cancel/timeout must terminate the short parent+child tree and only then release
  * the lease; a surviving tree must quarantine the slot. Uses a stub Python process, never LDD.
  */
-class PythonLddTaskExecutorProcessTest {
+class PythonDefenseTaskExecutorProcessTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final PreDefenseTaskMapper taskMapper = mock(PreDefenseTaskMapper.class);
@@ -62,17 +62,17 @@ class PythonLddTaskExecutorProcessTest {
         Path script = Files.writeString(localWorkspace.resolve("stub.py"), "");
         ExecutionFingerprintService fingerprint = new ExecutionFingerprintService(objectMapper,
                 localWorkspace.toString(), "python", script.toString(), false, 1024);
-        PythonLddTaskExecutor executor = new PythonLddTaskExecutor(taskMapper, objectMapper, fingerprint,
+        PythonDefenseTaskExecutor executor = new PythonDefenseTaskExecutor(taskMapper, objectMapper, fingerprint,
                 leaseService, new ExecutorArtifactPolicy(objectMapper, 1024),
                 new AttemptProcessRegistry(objectMapper, localWorkspace.toString()),
                 new ExecutorProcessGuard(objectMapper), mock(TaskRuntimeMetrics.class),
                 "python", script.toString(), 1);
-        var sharedRootField = PythonLddTaskExecutor.class.getDeclaredField("sharedArtifactRoot");
+        var sharedRootField = PythonDefenseTaskExecutor.class.getDeclaredField("sharedArtifactRoot");
         sharedRootField.setAccessible(true);
         sharedRootField.set(executor, sharedRoot.toString());
 
         DefenseTaskRequest request = request(73L, "shared-run-73");
-        Method createContext = PythonLddTaskExecutor.class.getDeclaredMethod(
+        Method createContext = PythonDefenseTaskExecutor.class.getDeclaredMethod(
                 "createContext", DefenseTaskRequest.class);
         createContext.setAccessible(true);
         Object context = createContext.invoke(executor, request);
@@ -94,7 +94,7 @@ class PythonLddTaskExecutorProcessTest {
         artifacts.put("preview", preview.toString());
         artifacts.put("workerId", "worker-1");
 
-        Method publish = PythonLddTaskExecutor.class.getDeclaredMethod(
+        Method publish = PythonDefenseTaskExecutor.class.getDeclaredMethod(
                 "publishSharedArtifacts", DefenseTaskRequest.class, context.getClass(), String.class);
         publish.setAccessible(true);
         Path runRoot = sharedRoot.resolve("task-" + request.getTaskId())
@@ -138,7 +138,7 @@ class PythonLddTaskExecutorProcessTest {
     private boolean configured(Path workspace, String registryWorkspace, String interpreter, String script) {
         var fingerprint = new ExecutionFingerprintService(objectMapper, workspace.toString(),
                 interpreter, script, false, 1024);
-        return new PythonLddTaskExecutor(taskMapper, objectMapper, fingerprint, leaseService,
+        return new PythonDefenseTaskExecutor(taskMapper, objectMapper, fingerprint, leaseService,
                 new ExecutorArtifactPolicy(objectMapper, 0),
                 new AttemptProcessRegistry(objectMapper, registryWorkspace),
                 new ExecutorProcessGuard(objectMapper), mock(TaskRuntimeMetrics.class),
@@ -148,7 +148,7 @@ class PythonLddTaskExecutorProcessTest {
     @Test
     void timeoutKillsTheWholeShortProcessTreeAndReleasesOnlyAfterExit(@TempDir Path workspace) throws Exception {
         assumeTrue(pythonAvailable(), "python is not available on this host");
-        PythonLddTaskExecutor executor = executor(workspace, 1);
+        PythonDefenseTaskExecutor executor = executor(workspace, 1);
         DefenseTaskRequest request = request(41L, "run-timeout");
 
         executor.runPreDefense(request);
@@ -162,7 +162,7 @@ class PythonLddTaskExecutorProcessTest {
     @Test
     void cancelKillsTheWholeShortProcessTreeBeforeReleasingTheLease(@TempDir Path workspace) throws Exception {
         assumeTrue(pythonAvailable(), "python is not available on this host");
-        PythonLddTaskExecutor executor = executor(workspace, 60);
+        PythonDefenseTaskExecutor executor = executor(workspace, 60);
         DefenseTaskRequest request = request(42L, "run-cancel");
         ExecutorService worker = Executors.newSingleThreadExecutor();
         try {
@@ -181,7 +181,7 @@ class PythonLddTaskExecutorProcessTest {
         }
     }
 
-    private PythonLddTaskExecutor executor(Path workspace, long timeoutSeconds) throws IOException {
+    private PythonDefenseTaskExecutor executor(Path workspace, long timeoutSeconds) throws IOException {
         Path script = workspace.resolve("stub_ldd.py");
         Files.writeString(script, String.join("\n",
                 "import os, subprocess, sys, time",
@@ -194,7 +194,7 @@ class PythonLddTaskExecutorProcessTest {
         ExecutionFingerprintService fingerprint =
                 new ExecutionFingerprintService(objectMapper, workspace.toString(), "python", script.toString(),
                         false, 1024);
-        return new PythonLddTaskExecutor(taskMapper, objectMapper, fingerprint, leaseService,
+        return new PythonDefenseTaskExecutor(taskMapper, objectMapper, fingerprint, leaseService,
                 new ExecutorArtifactPolicy(objectMapper, 0),
                 new AttemptProcessRegistry(objectMapper, workspace.toString()),
                 new ExecutorProcessGuard(objectMapper), mock(TaskRuntimeMetrics.class),

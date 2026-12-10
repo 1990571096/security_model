@@ -129,6 +129,21 @@ class VabSeedMySqlIT {
     }
 
     @Test
+    void registersSevenBaselinesWithoutChangingAnExistingRegistration() {
+        executeSeed(null);
+        assertEquals(8, count("SELECT COUNT(*) FROM sys_algorithm WHERE implementation_path LIKE 'vab://pre-defense/%'"));
+        assertEquals(1, count("SELECT COUNT(*) FROM sys_algorithm WHERE implementation_path='vab://pre-defense/meta-sift'"
+                + " AND JSON_EXTRACT(default_config, '$.num_sifter')=5"
+                + " AND JSON_EXTRACT(default_config, '$.tuning_epochs') IS NULL"));
+        assertEquals(1, count("SELECT COUNT(*) FROM sys_algorithm WHERE implementation_path='vab://pre-defense/telltale'"
+                + " AND JSON_EXTRACT(config_schema, '$.tuning_epochs.default')=20"));
+        jdbc.update("UPDATE sys_algorithm SET enabled=b'0' WHERE implementation_path='vab://pre-defense/abl'");
+        executeSeed(null);
+        assertEquals(8, count("SELECT COUNT(*) FROM sys_algorithm WHERE implementation_path LIKE 'vab://pre-defense/%'"));
+        assertEquals(1, count("SELECT COUNT(*) FROM sys_algorithm WHERE implementation_path='vab://pre-defense/abl' AND enabled=b'0'"));
+    }
+
+    @Test
     void datasetStartsPendingWithUnknownStatisticsAndPathChangeDoesNotOverwrite() {
         executeSeed("F:/tmp/vab-a");
         Map<String, Object> first = dataset();

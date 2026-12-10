@@ -28,27 +28,54 @@ class IntegrationError(Exception):
         self.error_code = error_code
 
 
+_COMMON_CONFIG_KEYS = (
+    "dataset", "trigger_type", "trigger_label", "poisoned_mode",
+    "poisoned_portion", "batch_size", "tuning_epochs", "seed",
+)
+
+
+def _algorithm_spec(source, selection_variable, config_keys=_COMMON_CONFIG_KEYS,
+                    defaults=None, epoch_argument="tuning_epochs", progress_label=None):
+    return {
+        "source": source,
+        "config_keys": tuple(dict.fromkeys(config_keys)),
+        "defaults": defaults or {},
+        "forced_args": ("batch_size", "tuning_epochs"),
+        "epoch_argument": epoch_argument,
+        "progress_label": progress_label or Path(source).stem,
+        "selection_variable": selection_variable,
+        "selection_kind": "retained_clean_subset",
+    }
+
+
 SUPPORTED_ALGORITHMS = {
     "vab://pre-defense/ldd": {
-        "source": "LDD.py",
-        "config_keys": (
-            "dataset",
-            "trigger_type",
-            "trigger_label",
-            "poisoned_mode",
-            "poisoned_portion",
-            "batch_size",
-            "num_epochs",
-            "lr_poison",
-            "r",
-            "alpha1",
-            "alpha2",
-            "seed",
+        **_algorithm_spec(
+            "LDD.py", "perm",
+            ("dataset", "trigger_type", "trigger_label", "poisoned_mode",
+             "poisoned_portion", "batch_size", "num_epochs", "lr_poison",
+             "r", "alpha1", "alpha2", "seed"),
+            {"trigger_label": 0, "poisoned_mode": "all2one", "batch_size": 128,
+             "num_epochs": 5, "lr_poison": 0.001, "r": 0.75,
+             "alpha1": 0.1, "alpha2": 0.5, "seed": 123},
+            epoch_argument="num_epochs", progress_label="LDD 双网络训练",
         ),
         "forced_args": ("batch_size",),
-        "selection_variable": "perm",
-        "selection_kind": "retained_clean_subset",
     },
+    "vab://pre-defense/abl": _algorithm_spec("VS_ABL.py", "perm"),
+    "vab://pre-defense/dcm": _algorithm_spec("VS_DCM.py", "perm"),
+    "vab://pre-defense/mi-dcm": _algorithm_spec("VS_MI_DCM.py", "perm", defaults={"tuning_epochs": 5}),
+    "vab://pre-defense/meta-sift": _algorithm_spec(
+        "VS_Meta_Sift.py", "new_idx",
+        tuple(key for key in _COMMON_CONFIG_KEYS if key != "tuning_epochs")
+        + ("num_sifter", "res_epochs", "warmup_epochs"),
+        {"num_sifter": 5, "res_epochs": 1, "warmup_epochs": 1},
+        epoch_argument=None,
+    ),
+    "vab://pre-defense/spectral-signature": _algorithm_spec("VS_Spectral Signature.py", "perm"),
+    "vab://pre-defense/spectre": _algorithm_spec("VS_Spectre.py", "perm"),
+    "vab://pre-defense/telltale": _algorithm_spec(
+        "VS_Telltale.py", "perm", defaults={"tuning_epochs": 20}),
 }
 
 ALGORITHM_ALIASES = {
@@ -65,7 +92,16 @@ DEPENDENCY_SPECS = (
     ("Pillow", "PIL"),
     ("opencv-python", "cv2"),
     ("h5py", "h5py"),
+    ("torchvision", "torchvision"),
+    ("matplotlib", "matplotlib"),
+    ("tqdm", "tqdm"),
 )
+
+CIFAR_FILES = {
+    "cifar10": ("cifar-10-batches-py",
+                tuple("data_batch_{}".format(i) for i in range(1, 6)) + ("test_batch", "batches.meta")),
+    "cifar100": ("cifar-100-python", ("train", "test", "meta")),
+}
 
 
 def utc_now():
@@ -204,6 +240,14 @@ def build_config(request, spec):
     config.setdefault("poisoned_mode", "all2one")
     config.setdefault("batch_size", 128)
     config.setdefault("seed", 123)
+    if "tuning_epochs" in spec["config_keys"]:
+        config.setdefault("tuning_epochs", spec["defaults"].get("tuning_epochs", 10))
+    for key, value in spec["defaults"].items():
+        config.setdefault(key, value)
+    for key in ("trigger_label", "batch_size", "seed", "num_epochs", "tuning_epochs",
+                "num_sifter", "res_epochs", "warmup_epochs"):
+        if key in config and type(config[key]) is float and config[key].is_integer():
+            config[key] = int(config[key])
     return config
 
 
@@ -228,21 +272,29 @@ class SingleTaskTransformer(ast.NodeTransformer):
 
     def __init__(self, spec):
         self.spec = spec
+        self.selection_sites = 0
+        self.in_selection_loop = False
 
     def visit_For(self, node):
+        previous = self.in_selection_loop
+        self.in_selection_loop = previous or attr_name(node.target) == "args.isolation_ratio"
         node = self.generic_visit(node)
-        if attr_name(node.target) != "epoch":
+        self.in_selection_loop = previous
+        epoch_argument = self.spec["epoch_argument"]
+        if (attr_name(node.target) != "epoch" or not epoch_argument
+                or not isinstance(node.iter, ast.Call)
+                or attr_name(node.iter.func) != "range"
+                or len(node.iter.args) != 2
+                or not any(attr_name(part) == "args." + epoch_argument
+                           for part in ast.walk(node.iter.args[1]))):
             return node
         call = ast.Expr(
             value=ast.Call(
                 func=ast.Name(id="platform_report_epoch", ctx=ast.Load()),
                 args=[
                     ast.Name(id="epoch", ctx=ast.Load()),
-                    ast.Attribute(
-                        value=ast.Name(id="args", ctx=ast.Load()),
-                        attr="num_epochs",
-                        ctx=ast.Load(),
-                    ),
+                    node.iter.args[0],
+                    node.iter.args[1],
                 ],
                 keywords=[],
             )
@@ -269,7 +321,7 @@ class SingleTaskTransformer(ast.NodeTransformer):
 
         if target_name in ("args.batch_size", "args.tuning_epochs"):
             key = target_name.split(".", 1)[1]
-            if key in self.spec["forced_args"]:
+            if key in self.spec["forced_args"] and key in self.spec["config_keys"]:
                 node.value = platform_config_value(key)
             return node
 
@@ -294,14 +346,19 @@ class SingleTaskTransformer(ast.NodeTransformer):
             )
             return node
 
-        if target_name == self.spec.get("selection_variable"):
+        if self.in_selection_loop and target_name == self.spec["selection_variable"]:
+            self.selection_sites += 1
+            # A tail slice of size zero otherwise returns the entire dataset.
+            if (isinstance(node.value, ast.Subscript) and isinstance(node.value.slice, ast.Slice)
+                    and isinstance(node.value.slice.lower, ast.UnaryOp)
+                    and isinstance(node.value.slice.lower.op, ast.USub)
+                    and node.value.slice.upper is None):
+                size = node.value.slice.lower.operand
+                node.value = ast.IfExp(test=size, body=node.value, orelse=ast.Subscript(
+                    value=node.value.value, slice=ast.Slice(upper=ast.Constant(0)), ctx=ast.Load()))
             save_selection = ast.Expr(
                 value=ast.Call(
-                    func=ast.Attribute(
-                        value=ast.Name(id="np", ctx=ast.Load()),
-                        attr="save",
-                        ctx=ast.Load(),
-                    ),
+                    func=ast.Name(id="platform_save_selection", ctx=ast.Load()),
                     args=[
                         ast.Call(
                             func=ast.Attribute(
@@ -334,6 +391,7 @@ class SingleTaskTransformer(ast.NodeTransformer):
                             keywords=[],
                         ),
                         ast.Name(id=target_name, ctx=ast.Load()),
+                        ast.Name(id="np", ctx=ast.Load()),
                     ],
                     keywords=[],
                 )
@@ -398,7 +456,11 @@ def make_task_script(source_path, vab_root, output_root, config, spec, progress_
     except (OSError, SyntaxError) as exc:
         raise IntegrationError("unable to parse VaB source {}: {}".format(source_path, exc)) from exc
 
-    source_tree = SingleTaskTransformer(spec).visit(source_tree)
+    transformer = SingleTaskTransformer(spec)
+    source_tree = transformer.visit(source_tree)
+    if spec["source"] != "LDD.py" and transformer.selection_sites != 1:
+        raise IntegrationError("unexpected VaB selection sites in {}: {}".format(
+            source_path.name, transformer.selection_sites))
     prelude_source = (
         "import sys as _platform_sys\n"
         "_platform_sys.path.insert(0, __PLATFORM_VAB_ROOT__)\n"
@@ -407,11 +469,20 @@ def make_task_script(source_path, vab_root, output_root, config, spec, progress_
         "PLATFORM_PROGRESS_PATH = __PLATFORM_PROGRESS_PATH__\n"
         "PLATFORM_RUN_ID = __PLATFORM_RUN_ID__\n"
         "PLATFORM_ATTEMPT = __PLATFORM_ATTEMPT__\n"
-        "def platform_report_epoch(epoch, total):\n"
+        "def platform_save_selection(path, indices, np):\n"
+        "    indices = np.asarray(indices)\n"
+        "    if indices.ndim != 1:\n"
+        "        raise ValueError('VaB selection must be one dimensional')\n"
+        "    if indices.size:\n"
+        "        if not np.issubdtype(indices.dtype, np.integer) or indices.min() < 0:\n"
+        "            raise ValueError('VaB selection must contain non-negative integer indices')\n"
+        "        np.save(path, indices, allow_pickle=False)\n"
+        "def platform_report_epoch(epoch, start, stop):\n"
         "    import json as _platform_json, os as _platform_os, tempfile as _platform_tempfile\n"
-        "    total = max(1, int(total) - 1)\n"
+        "    total = max(1, int(stop) - int(start))\n"
+        "    epoch = int(epoch) - int(start) + 1\n"
         "    payload = {'run_id': PLATFORM_RUN_ID, 'attempt': PLATFORM_ATTEMPT, "
-        "'phase': 'training', 'phase_label': 'LDD 双网络训练', "
+        "'phase': 'training', 'phase_label': __PLATFORM_PROGRESS_LABEL__, "
         "'epoch': int(epoch), 'total_epochs': total, "
         "'progress': min(85, 15 + int((max(0, int(epoch) - 1) / total) * 70)), "
         "'message': '正在执行第 {}/{} 轮训练'.format(int(epoch), total)}\n"
@@ -435,7 +506,17 @@ def make_task_script(source_path, vab_root, output_root, config, spec, progress_
     prelude_source = prelude_source.replace("__PLATFORM_PROGRESS_PATH__", repr(str(progress_path)))
     prelude_source = prelude_source.replace("__PLATFORM_RUN_ID__", repr(run_id))
     prelude_source = prelude_source.replace("__PLATFORM_ATTEMPT__", repr(attempt))
+    prelude_source = prelude_source.replace("__PLATFORM_PROGRESS_LABEL__", repr(spec["progress_label"]))
     prelude = ast.parse(prelude_source).body
+    if spec["source"] != "LDD.py":
+        # Bind the legacy loader to the selected local input; it normally enables downloads.
+        prelude.extend(ast.parse(
+            "import dataloader_data as _platform_loader\n"
+            "_platform_original_load = _platform_loader.load_init_data\n"
+            "def _platform_load_local(args, download, dataset_path):\n"
+            "    return _platform_original_load(args, False, PLATFORM_CONFIG['data_path'])\n"
+            "_platform_loader.load_init_data = _platform_load_local\n"
+        ).body)
 
     insert_at = 0
     while (
@@ -650,12 +731,11 @@ def parse_metrics(output_root):
     logs = sorted(output_root.rglob("*.txt"))
     for log_path in logs:
         content = log_path.read_text(encoding="utf-8", errors="replace")
-        for ratio, value in re.findall(
-            r"Current isolation_ratio\s*:\s*(\d+).*?Clean_purity\s*:\s*([0-9.]+)%",
-            content,
-            flags=re.DOTALL,
-        ):
-            purity[ratio] = float(value)
+        sections = re.split(r"Current isolation_ratio\s*:\s*(\d+)", content)
+        for ratio, section in zip(sections[1::2], sections[2::2]):
+            match = re.search(r"Clean_purity\s*:\s*([0-9.]+)%", section)
+            if match:
+                purity[ratio] = float(match.group(1))
 
     for index_path in sorted(output_root.rglob("selected_indices_*.npy")):
         match = re.search(r"selected_indices_(\d+)\.npy$", index_path.name)
@@ -698,12 +778,33 @@ def preflight(vab_root, source_path, config):
                 config["data_path"]
             )
         )
+    if source_path.name != "LDD.py":
+        check_local_dataset(vab_root, config)
     try:
         import torch
     except ImportError as exc:
         raise IntegrationError("PyTorch is not available in the configured Python environment") from exc
     if not torch.cuda.is_available():
         raise IntegrationError("VaB scripts use CUDA directly; an available CUDA device is required")
+
+
+def check_local_dataset(vab_root, config):
+    root = Path(config["data_path"])
+    dataset = config["dataset"]
+    if dataset in CIFAR_FILES:
+        directory, files = CIFAR_FILES[dataset]
+        for name in files:
+            path = root / directory / name
+            if not path.is_file() or path.stat().st_size == 0:
+                raise IntegrationError("missing or empty local CIFAR file: {}".format(path))
+    elif dataset == "gtsrb":
+        # The external loader ignores the supplied directory for this format.
+        selected = root / "gtsrb_dataset.h5"
+        actual = vab_root / "dataset" / "gtsrb_dataset.h5"
+        if not selected.is_file() or not actual.is_file() or not selected.samefile(actual):
+            raise IntegrationError("VaB GTSRB requires the same file as VAB_ROOT/dataset/gtsrb_dataset.h5")
+    else:
+        raise IntegrationError("unsupported local VaB dataset: {}".format(dataset))
 
 
 def build_result(status, message, started_at, **extra):
@@ -824,7 +925,7 @@ def run(args):
                 write_progress(progress_path, {
                     "run_id": request.get("runId"), "attempt": request.get("attempt"),
                     "phase": "training", "phase_label": "等待训练进程启动",
-                    "progress": 12, "message": "LDD 训练进程已提交",
+                    "progress": 12, "message": "VaB 训练进程已提交",
                 })
                 with execution_log.open("w", encoding="utf-8", buffering=1) as log_file:
                     child_environment = os.environ.copy()
@@ -882,6 +983,10 @@ def run(args):
                 )
 
             purity, selected_counts, logs = parse_metrics(output_root)
+            if algorithm_key != "vab://pre-defense/ldd" and not any(
+                selected_counts.get(ratio) for ratio in purity
+            ):
+                raise IntegrationError("VaB completed without a non-empty selection with purity metrics")
             images = sorted(output_root.rglob("*.png"))
             model_files = sorted(output_root.rglob("*.pth"))
             result = build_result(

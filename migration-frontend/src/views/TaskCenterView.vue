@@ -4,7 +4,7 @@
       <div>
         <span class="eyebrow">TASK ORCHESTRATION</span>
         <h2>安全防御任务</h2>
-        <p class="page-subtitle">训练前 LDD 数据清洗任务、执行进度和实验报告。</p>
+        <p class="page-subtitle">训练前数据清洗任务、执行进度和实验报告。</p>
       </div>
       <div class="heading-actions">
         <el-button :icon="Refresh" :loading="loading" @click="loadData">刷新</el-button>
@@ -44,7 +44,7 @@
         <el-form-item label="任务名称" prop="taskName"><el-input v-model="createForm.taskName" placeholder="例如：CIFAR-10 安全防御实验" /></el-form-item>
         <el-form-item label="任务描述"><el-input v-model="createForm.description" type="textarea" :rows="3" placeholder="说明数据集、实验用途或论文章节" /></el-form-item>
         <el-form-item label="数据集" prop="datasetId"><el-select v-model="createForm.datasetId" class="full-width" placeholder="请选择数据集" :loading="resourceLoading"><el-option v-for="item in datasets" :key="item.datasetId || item.id" :label="datasetName(item)" :value="item.datasetId || item.id" /></el-select></el-form-item>
-        <el-form-item label="算法" prop="algorithmId"><el-select v-model="createForm.algorithmId" class="full-width" placeholder="请选择算法" :loading="resourceLoading"><el-option v-for="item in algorithms" :key="item.algorithmId || item.id" :label="item.algorithmName || item.name || 'LDD'" :value="item.algorithmId || item.id" /></el-select></el-form-item>
+        <el-form-item label="算法" prop="algorithmId"><el-select v-model="createForm.algorithmId" class="full-width" placeholder="请选择算法" :loading="resourceLoading"><el-option v-for="item in algorithms" :key="item.algorithmId || item.id" :label="item.algorithmName || item.name || '未命名算法'" :value="item.algorithmId || item.id" /></el-select></el-form-item>
         <el-alert v-if="!resourceLoading && !datasets.length" title="没有可用的数据集" type="warning" :closable="false" show-icon />
         <el-form-item v-if="createForm.algorithmId" label="超参数来源">
           <div class="parameter-source">
@@ -232,7 +232,7 @@ async function loadData() {
     if (request === listRequest) loading.value = false
   }
 }
-async function loadResources() { resourceLoading.value = true; try { const [a, b] = await Promise.all([getAvailableDatasets(), getAvailableAlgorithms()]); datasets.value = arrayData(a); algorithms.value = arrayData(b).filter(item => item.implementationPath === 'vab://pre-defense/ldd') } catch { datasets.value = []; algorithms.value = []; ElMessage.error('资源列表读取失败') } finally { resourceLoading.value = false } }
+async function loadResources() { resourceLoading.value = true; try { const [a, b] = await Promise.all([getAvailableDatasets(), getAvailableAlgorithms()]); datasets.value = arrayData(a); algorithms.value = arrayData(b).filter(item => item.runnable) } catch { datasets.value = []; algorithms.value = []; ElMessage.error('资源列表读取失败') } finally { resourceLoading.value = false } }
 async function openCreate() {
   createVisible.value = true
   await loadResources()
@@ -534,7 +534,7 @@ async function exportSubset(ratio) {
       if (item.status === 'success') {
         try {
           const blob = await downloadCleanedDatasetExport(item.exportId)
-          if (isCurrentDetail(version)) saveBlob(blob, `task-${taskId}-ldd-${ratio}percent.zip`)
+          if (isCurrentDetail(version)) saveBlob(blob, `task-${taskId}-clean-${ratio}percent.zip`)
           return
         } catch (error) {
           if (error.response?.status !== 410 || rebuildRequested) throw error

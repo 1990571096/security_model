@@ -9,6 +9,7 @@ import com.securitymodel.application.audit.CurrentUserService;
 import com.securitymodel.application.audit.OperationAuditService;
 import com.securitymodel.application.resource.ResourceQueryService;
 import com.securitymodel.domain.algorithm.Algorithm;
+import com.securitymodel.domain.algorithm.VabAlgorithm;
 import com.securitymodel.domain.dataset.Dataset;
 import com.securitymodel.domain.dataset.VabCifarDataset;
 import com.securitymodel.domain.dataset.VabGtsrbDataset;
@@ -35,12 +36,10 @@ import java.util.UUID;
 @Service
 public class PreDefenseTaskCommandService {
 
-    private static final String LDD_IMPLEMENTATION = "vab://pre-defense/ldd";
-
     private final PreDefenseTaskMapper taskMapper;
     private final ResourceQueryService resourceQueryService;
     private final DefenseTaskExecutor defenseTaskExecutor;
-    private final LddConfigurationPolicy lddConfigurationPolicy;
+    private final VabConfigurationPolicy vabConfigurationPolicy;
     private final TaskExecutionQuotaPolicy taskExecutionQuotaPolicy;
     private final GpuLeaseService gpuLeaseService;
     private final ExecutionFingerprintService executionFingerprintService;
@@ -60,7 +59,7 @@ public class PreDefenseTaskCommandService {
             PreDefenseTaskMapper taskMapper,
             ResourceQueryService resourceQueryService,
             DefenseTaskExecutor defenseTaskExecutor,
-            LddConfigurationPolicy lddConfigurationPolicy,
+            VabConfigurationPolicy vabConfigurationPolicy,
             TaskExecutionQuotaPolicy taskExecutionQuotaPolicy,
             GpuLeaseService gpuLeaseService,
             ExecutionFingerprintService executionFingerprintService,
@@ -72,7 +71,7 @@ public class PreDefenseTaskCommandService {
             SchedulingReadinessGate readinessGate,
             TaskDispatchIntentService dispatchIntentService,
             TaskDispatchCoordinator dispatchCoordinator) {
-        this(taskMapper, resourceQueryService, defenseTaskExecutor, lddConfigurationPolicy,
+        this(taskMapper, resourceQueryService, defenseTaskExecutor, vabConfigurationPolicy,
                 taskExecutionQuotaPolicy, gpuLeaseService, executionFingerprintService,
                 afterCommitTaskDispatcher, objectMapper, operationAuditService, currentUserService,
                 taskAccessGuard, readinessGate, dispatchIntentService, dispatchCoordinator,
@@ -84,7 +83,7 @@ public class PreDefenseTaskCommandService {
             PreDefenseTaskMapper taskMapper,
             ResourceQueryService resourceQueryService,
             DefenseTaskExecutor defenseTaskExecutor,
-            LddConfigurationPolicy lddConfigurationPolicy,
+            VabConfigurationPolicy vabConfigurationPolicy,
             TaskExecutionQuotaPolicy taskExecutionQuotaPolicy,
             GpuLeaseService gpuLeaseService,
             ExecutionFingerprintService executionFingerprintService,
@@ -102,7 +101,7 @@ public class PreDefenseTaskCommandService {
         this.taskMapper = taskMapper;
         this.resourceQueryService = resourceQueryService;
         this.defenseTaskExecutor = defenseTaskExecutor;
-        this.lddConfigurationPolicy = lddConfigurationPolicy;
+        this.vabConfigurationPolicy = vabConfigurationPolicy;
         this.taskExecutionQuotaPolicy = taskExecutionQuotaPolicy;
         this.gpuLeaseService = gpuLeaseService;
         this.executionFingerprintService = executionFingerprintService;
@@ -149,7 +148,7 @@ public class PreDefenseTaskCommandService {
         task.setUpdateTime(task.getCreateTime());
         taskMapper.insert(task);
         operationAuditService.recordTask(
-                task.getTaskId(), "CREATE", null, task.getStatus(), command, "创建 LDD 清洗任务");
+                task.getTaskId(), "CREATE", null, task.getStatus(), command, "创建防御清洗任务");
         return task;
     }
 
@@ -176,7 +175,7 @@ public class PreDefenseTaskCommandService {
             throw new TaskCommandException("任务状态已变化，请刷新后重试");
         }
         operationAuditService.recordTask(
-                taskId, "UPDATE", "pending", task.getStatus(), command, "编辑 LDD 清洗任务");
+                taskId, "UPDATE", "pending", task.getStatus(), command, "编辑防御清洗任务");
         return findRequired(taskId);
     }
 
@@ -200,7 +199,7 @@ public class PreDefenseTaskCommandService {
         }
         tasks.forEach(task -> operationAuditService.recordTask(
                 task.getTaskId(), "DELETE", task.getStatus(), "deleted",
-                Map.of("taskId", task.getTaskId()), "删除 LDD 清洗任务"));
+                Map.of("taskId", task.getTaskId()), "删除防御清洗任务"));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -219,8 +218,8 @@ public class PreDefenseTaskCommandService {
         launchTask(task, plan);
         operationAuditService.recordTask(
                 taskId, "START", "pending", "running",
-                Map.of("taskId", taskId), "启动 LDD 清洗任务");
-        return Map.of("message", "LDD 任务已启动", "taskId", taskId);
+                Map.of("taskId", taskId), "启动防御清洗任务");
+        return Map.of("message", "防御任务已启动", "taskId", taskId);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -242,8 +241,8 @@ public class PreDefenseTaskCommandService {
         launchTask(task, plan);
         operationAuditService.recordTask(
                 taskId, "RETRY", "failed", "running",
-                Map.of("taskId", taskId), "重试 LDD 清洗任务");
-        return Map.of("message", "LDD 任务已重试", "taskId", taskId);
+                Map.of("taskId", taskId), "重试防御清洗任务");
+        return Map.of("message", "防御任务已重试", "taskId", taskId);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -272,8 +271,8 @@ public class PreDefenseTaskCommandService {
         // observes the committed canceled status and terminates its process tree.
         operationAuditService.recordTask(
                 taskId, "CANCEL", "running", "canceled",
-                Map.of("taskId", taskId), "取消 LDD 清洗任务");
-        return Map.of("message", "LDD 任务已取消", "taskId", taskId);
+                Map.of("taskId", taskId), "取消防御清洗任务");
+        return Map.of("message", "防御任务已取消", "taskId", taskId);
     }
 
     /** Read path used by the detail endpoint and the audit listing: owner, or admin cross-user read. */
@@ -340,6 +339,7 @@ public class PreDefenseTaskCommandService {
         algorithmView.put("name", nullSafe(resolution.algorithm().getAlgorithmName()));
         algorithmView.put("type", nullSafe(resolution.algorithm().getAlgorithmType()));
         algorithmView.put("defenseStage", nullSafe(resolution.algorithm().getDefenseStage()));
+        algorithmView.put("implementationPath", resolution.algorithm().getImplementationPath());
         if (resolution.hyper() != null) {
             ObjectNode hyperView = preview.putObject("hyper");
             hyperView.put("hyperId", resolution.hyper().getTemplateId());
@@ -378,25 +378,29 @@ public class PreDefenseTaskCommandService {
         }
 
         Algorithm algorithm = resourceQueryService.findAlgorithmAuthoritative(command.getAlgorithmId());
-        if (algorithm == null || !Boolean.TRUE.equals(algorithm.getEnabled())
-                || !"pre".equals(algorithm.getDefenseStage())
-                || !LDD_IMPLEMENTATION.equals(algorithm.getImplementationPath())) {
+        if (algorithm == null || !algorithm.isRunnable()) {
+            // Keep the existing error code for assistant and HTTP clients.
             throw new TaskCommandException("NOT_LDD_ALGORITHM",
-                    "当前平台仅开放已启用的 LDD 训练前防御算法");
+                    "当前平台仅开放已启用且接入执行器的训练前防御算法");
         }
+        VabAlgorithm implementation = VabAlgorithm.fromPath(algorithm.getImplementationPath()).orElseThrow();
 
         Hyper hyper = command.getHyperId() == null ? null : resourceQueryService.findHyper(command.getHyperId());
         if (command.getHyperId() != null) {
             if (hyper == null || !Boolean.TRUE.equals(hyper.getEnabled())
                     || !command.getAlgorithmId().equals(hyper.getAlgorithmId())) {
                 throw new TaskCommandException("HYPER_TEMPLATE_UNAVAILABLE",
-                        "超参数模板不存在、未启用或与 LDD 算法不匹配");
+                        "超参数模板不存在、未启用或与所选算法不匹配");
             }
         }
-        normalizeParams(command);
+        normalizeParams(command, implementation);
         Path selectedPath = datasetPath(dataset.getFilePath());
         VabCifarDataset cifar = selectedPath == null ? null : VabCifarDataset.fromDirectory(selectedPath);
         VabGtsrbDataset gtsrb = cifar == null ? VabGtsrbDataset.fromPath(selectedPath) : null;
+        if (implementation != VabAlgorithm.LDD && cifar == null && gtsrb == null) {
+            throw new TaskCommandException("DATASET_RUNTIME_UNSUPPORTED",
+                    "所选数据集不是受支持的 VaB CIFAR-10、CIFAR-100 或 GTSRB 目录");
+        }
         if (cifar == null && gtsrb == null && selectedPath != null
                 && VabTinyImageNetDataset.fromDirectory(selectedPath) != null) {
             throw new TaskCommandException("DATASET_RUNTIME_UNSUPPORTED",
@@ -404,8 +408,8 @@ public class PreDefenseTaskCommandService {
         }
         String inferredDataset = cifar != null ? cifar.parameterValue()
                 : (gtsrb != null ? VabGtsrbDataset.PARAMETER_VALUE : null);
-        ObjectNode finalConfig = lddConfigurationPolicy.normalizeAndValidate(
-                algorithm.getDefaultConfig(),
+        ObjectNode finalConfig = vabConfigurationPolicy.normalizeAndValidate(
+                implementation, algorithm.getDefaultConfig(),
                 hyper == null ? null : hyper.getParameterConfig(),
                 command.getCustomParams(), inferredDataset);
         String runtimePath = dataset.getFilePath();
@@ -414,7 +418,7 @@ public class PreDefenseTaskCommandService {
                 : (gtsrb != null ? gtsrb.runtimeRoot() : null);
         if (runtimeRoot != null) {
             if (finalConfig.has("data_path") && !matchesDatasetRoot(finalConfig.path("data_path").asText(), runtimeRoot)) {
-                throw new TaskCommandException("DATASET_PATH_MISMATCH", "LDD 参数 data_path 必须指向所选数据集的运行根目录");
+                throw new TaskCommandException("DATASET_PATH_MISMATCH", "参数 data_path 必须指向所选数据集的运行根目录");
             }
             runtimePath = runtimeRoot.toString();
         }
@@ -468,7 +472,7 @@ public class PreDefenseTaskCommandService {
         task.setCustomParams(command.getCustomParams());
     }
 
-    private void normalizeParams(PreDefenseTaskCommand command) {
+    private void normalizeParams(PreDefenseTaskCommand command, VabAlgorithm implementation) {
         com.fasterxml.jackson.databind.JsonNode node;
         try {
             node = objectMapper.readTree(
@@ -482,7 +486,7 @@ public class PreDefenseTaskCommandService {
             throw new TaskCommandException("PARAMETERS_MALFORMED", "自定义参数必须是 JSON 对象");
         }
         ObjectNode object = (ObjectNode) node;
-        if (object.has("epochs") && !object.has("num_epochs")) {
+        if (implementation == VabAlgorithm.LDD && object.has("epochs") && !object.has("num_epochs")) {
             object.set("num_epochs", object.get("epochs"));
             object.remove("epochs");
         }

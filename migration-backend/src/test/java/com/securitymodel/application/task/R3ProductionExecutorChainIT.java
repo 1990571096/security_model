@@ -41,7 +41,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * R3 production chain: real Spring context, real async proxy, real
- * {@link com.securitymodel.infrastructure.executor.PythonLddTaskExecutor}, real
+ * {@link com.securitymodel.infrastructure.executor.PythonDefenseTaskExecutor}, real
  * transaction/mapper/GPU lease/dispatch coordinator, and a short Python protocol stub.
  * Never runs LDD, never allocates a GPU.
  */

@@ -10,7 +10,7 @@
       <el-card v-for="item in algorithmItems" :key="item.key" shadow="never" class="algorithm-card">
         <div class="algorithm-card-head"><div class="algorithm-icon">{{ item.shortName }}</div><el-tag :type="item.enabled ? 'success' : 'info'">{{ item.enabled ? '已登记' : '已停用' }}</el-tag></div>
         <h3>{{ item.name }}</h3><p>{{ item.description }}</p><div class="algorithm-meta"><span>{{ item.stage }}</span><span>{{ item.type }}</span></div><div class="algorithm-detail-row"><span>算法分类</span><strong>{{ item.category }}</strong></div>
-        <div class="card-actions"><el-button type="primary" text @click="$router.push(`/algorithms/${item.key}`)">查看详情</el-button><el-button v-if="item.implementationPath === 'vab://pre-defense/ldd' && item.enabled" text @click="$router.push('/tasks')">进入任务中心</el-button><el-button v-if="isAdmin" text @click="openEdit(item)">编辑</el-button><el-button v-if="isAdmin && item.enabled" type="danger" text @click="removeAlgorithm(item)">停用</el-button></div>
+        <div class="card-actions"><el-button type="primary" text @click="$router.push(`/algorithms/${item.key}`)">查看详情</el-button><el-button v-if="item.runnable" text @click="$router.push('/tasks')">进入任务中心</el-button><el-button v-if="isAdmin" text @click="openEdit(item)">编辑</el-button><el-button v-if="isAdmin && item.enabled" type="danger" text @click="removeAlgorithm(item)">停用</el-button></div>
       </el-card>
     </div>
     <el-empty v-if="!loading && !algorithmItems.length" description="暂无已登记算法" />
