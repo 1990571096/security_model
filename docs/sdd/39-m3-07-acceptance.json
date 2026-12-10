@@ -1,14 +1,14 @@
 {
   "stage": "M3-07",
   "date": "2026-12-09",
-  "status": "functional-review-and-local-gates-passed-awaiting-final-sha-ci",
+  "status": "accepted-in-candidate",
   "schema": "security_model_r4_m307_20261209",
   "topology": "same-host dual API and dual Worker with shared filesystem",
   "outcome": "passed",
   "review": {
     "functionalVerdict": "passed",
-    "finalShaCiGate": "pending",
-    "reason": "Cross-API report, preview, logs, authorization and artifact isolation passed; local unit and integration gates passed; final candidate SHA and CI remain required for stage closure."
+    "finalShaCiGate": "passed",
+    "reason": "Cross-API report, preview, logs, authorization and artifact isolation passed; local unit and integration gates passed; stage included in candidate baseline c6c0939 with CI 48266731276 green."
   },
   "assertionsPassed": 9,
   "assertionsTotal": 9,

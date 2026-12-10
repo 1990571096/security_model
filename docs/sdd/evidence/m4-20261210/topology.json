@@ -1,0 +1,89 @@
+{
+  "schema": "security_model_r4_m4demo_20261210",
+  "mode": "rabbit",
+  "topology": "m3-01 DualSlot",
+  "queue": "security-model.m3.dispatch.worker.20261210091753",
+  "retryQueuePrefix": "security-model.m3.dispatch.retry.20261210091753.",
+  "dispatchExchange": "security-model.m3.dispatch.exchange.20261210091753",
+  "dispatchRoutingKey": "task.m3.20261210091753.dispatch",
+  "deadLetterExchange": "security-model.m3.dlx.20261210091753",
+  "deadLetterQueue": "security-model.m3.dlq.20261210091753",
+  "deadLetterRoutingKey": "task.m3.20261210091753.dead",
+  "instanceIds": {
+    "apiB": "api-b",
+    "apiA": "api-a"
+  },
+  "lb": {
+    "port": 31480,
+    "pid": 39108,
+    "processStartTime": "2026-12-10T01:19:02.1774751Z",
+    "executablePath": "<python-exe>",
+    "scriptPath": "<repo>/scripts\\dev\\m2_lb.py",
+    "logPath": "<repo>/tmp\\m4-final-20261210\\demo-walkthrough\\load-balancer.jsonl",
+    "statusUrl": "http://127.0.0.1:31480/__lb/status"
+  },
+  "apiA": {
+    "port": 31481,
+    "pid": 33472,
+    "stateRoot": "<repo>/tmp\\m4-final-20261210\\demo-walkthrough\\api-a"
+  },
+  "apiB": {
+    "port": 31482,
+    "pid": 32208,
+    "stateRoot": "<repo>/tmp\\m4-final-20261210\\demo-walkthrough\\api-b"
+  },
+  "workers": [
+    {
+      "id": "worker-m3-w1",
+      "port": 31483,
+      "pid": 11920,
+      "processStartTime": "2026-12-10T01:18:26.9477608Z",
+      "stateRoot": "<repo>/tmp\\m4-final-20261210\\demo-walkthrough\\worker-1",
+      "gpuSlotId": "m3-slot-a",
+      "eventLog": "<repo>/tmp\\m4-final-20261210\\demo-walkthrough\\worker-1-events.jsonl",
+      "ownershipLockName": "security_model_r4_worker_w1",
+      "dbPort": 3306,
+      "gpuLeaseTtlSeconds": null,
+      "gpuHeartbeatMs": null,
+      "gpuBlockedProbeMs": null,
+      "ownershipHeartbeatMs": null,
+      "startedAt": "2026-12-10T09:18:39.804306+08:00"
+    },
+    {
+      "id": "worker-m3-w2",
+      "port": 31484,
+      "pid": 31604,
+      "processStartTime": "2026-12-10T01:18:49.7076751Z",
+      "stateRoot": "<repo>/tmp\\m4-final-20261210\\demo-walkthrough\\worker-2",
+      "gpuSlotId": "m3-slot-b",
+      "eventLog": "<repo>/tmp\\m4-final-20261210\\demo-walkthrough\\worker-2-events.jsonl",
+      "ownershipLockName": "security_model_r4_worker_w2",
+      "dbPort": 3306,
+      "gpuLeaseTtlSeconds": null,
+      "gpuHeartbeatMs": null,
+      "gpuBlockedProbeMs": null,
+      "ownershipHeartbeatMs": null,
+      "startedAt": "2026-12-10T09:19:02.1688741+08:00"
+    }
+  ],
+  "rabbit": {
+    "host": "127.0.0.1",
+    "port": 5673,
+    "vhost": "security_model_r4_m4restore_final_20261210",
+    "user": "<redacted>",
+    "node": "r4test@localhost",
+    "ctl": "<repo>/tmp\\rabbitmq-4.1.8\\rabbitmq_server-4.1.8\\sbin\\rabbitmqctl.bat"
+  },
+  "quota": {
+    "maxRunningTasks": 10,
+    "maxRunningTasksPerUser": 10
+  },
+  "pythonExecutable": "<python-exe>",
+  "pythonScript": "<repo>/scripts\\dev\\m3_01_stub.py",
+  "workerClaimSeconds": 0,
+  "stagingRoot": "<repo>/tmp\\m4-final-20261210\\demo-walkthrough",
+  "startedAt": "2026-12-10T09:19:03.7939114+08:00",
+  "jarPath": "<repo>/tmp\\m4-clean-c6c0939\\migration-backend\\target\\security-model-backend-0.1.0-SNAPSHOT.jar",
+  "stoppedAt": "2026-12-10T09:29:49.2372253+08:00",
+  "lbStopped": true
+}

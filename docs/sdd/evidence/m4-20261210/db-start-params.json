@@ -1,0 +1,20 @@
+{
+  "SharedArtifactRoot": "<repo>/tmp\\m4-final-20261210\\restore-artifacts\\restored",
+  "SchemaName": "security_model_r4_m4restore_art_20261210",
+  "QuotaMaxRunningTasksPerUser": 2,
+  "HealthTimeoutSeconds": 240,
+  "FingerprintWorkspace": "m4-restore-local/security_model_r4_m4restore_art_20261210",
+  "JwtSecret": "<redacted>",
+  "ExecutorWorkspace": "<repo>/tmp\\m4-final-20261210\\restore-artifacts\\db-executor",
+  "JarPath": "<repo>/tmp\\m4-clean-c6c0939\\migration-backend\\target\\security-model-backend-0.1.0-SNAPSHOT.jar",
+  "ApiPort": 31381,
+  "QuotaMaxRunningTasks": 4,
+  "Role": "api",
+  "DbPort": 3306,
+  "StateRoot": "<repo>/tmp\\m4-final-20261210\\restore-artifacts\\db-api",
+  "Mode": "db",
+  "WorkerPort": 31382,
+  "DbPassword": "<redacted>",
+  "PythonScript": "<repo>/scripts\\dev\\m3_01_stub.py",
+  "InstanceId": "m4-restore-db-api"
+}

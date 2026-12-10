@@ -1,0 +1,269 @@
+{
+  "checkId": "M4-evidence-archive",
+  "archivedAt": "2026-12-10T10:04:09+08:00",
+  "candidateSha": "c6c09392fc0bd38e36b58efd0cba9194cdabd6b2",
+  "candidateCiRun": "48266731276",
+  "range": "M4 单机多实例工程验收：M4-01 复用、M4-02（DB/产物恢复、在途处置、同 attempt 补派、db/api 回退）、M4-03 复用、M4-04 工程计时走查与 Outbox 发布确认异常",
+  "sanitizeRules": [
+    "仓库绝对路径替换为 <repo>/",
+    "数据集绝对路径替换为 <dataset-root>",
+    "本机 Python 绝对路径替换为 <python-exe>",
+    "其他用户主目录绝对路径替换为 <user-home>",
+    "JwtSecret / DbPassword / password / user / dbUser / rabbitUser 等凭据值替换为 <redacted>",
+    "保留时间戳、taskId、runId、attempt、messageId、SQL、断言与计数",
+    "归档文件统一以 UTF-8 + LF 写出，行尾差异记录在 lineEndingsNormalized"
+  ],
+  "files": [
+    {
+      "path": "republish-strict.json",
+      "bytes": 14116,
+      "sha256": "e27391e339ae1f5275b97eeef6a30f3e8a3620cf530d66a1b71fc238ccee9aa1",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-inflight/republish-strict.json",
+      "sourceBytes": 14595,
+      "sourceSha256": "b2cc4564433a0663451affcc9dae2a36e2b86c2c6d9b21cabe223103e6930408",
+      "sanitized": false,
+      "sanitizeRules": [],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "snapshots/strict-before-republish.json",
+      "bytes": 5305,
+      "sha256": "3da136ff1286cdf98172ca82a9893e0668ca84fcae41dce42aa35aa96c89d56d",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-inflight/snapshots/strict-before-republish.json",
+      "sourceBytes": 5502,
+      "sourceSha256": "40f96e1b699e84ae7c5a1f55a569f9e505c7fe3b58ea390caf7f243ee8649c5c",
+      "sanitized": false,
+      "sanitizeRules": [],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "snapshots/strict-after-republish.json",
+      "bytes": 5609,
+      "sha256": "4a9df2c352dc463ca7796c051c409e0300c2c0a7b4f18490066ebbc4b7be2e75",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-inflight/snapshots/strict-after-republish.json",
+      "sourceBytes": 5815,
+      "sourceSha256": "6d27294a05c92179634851660475825795f4466320e332604d7a0fa7f01d6bbd",
+      "sanitized": false,
+      "sanitizeRules": [],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "strict-cleanup.json",
+      "bytes": 166,
+      "sha256": "6bd56f743f8206790a435846cdd7e8b6bd4cf1dfba1afa11742269df097212f6",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-inflight/strict-cleanup.json",
+      "sourceBytes": 172,
+      "sourceSha256": "584fcfa8d10ef22371aa653f3d28290e60fa66fb92c8b72dd85ef3a49269ae6e",
+      "sanitized": false,
+      "sanitizeRules": [],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "worker-events.jsonl",
+      "bytes": 1038,
+      "sha256": "db643bd52aaadb005fd125adc7e83e61df5a3290f90eb52ad930c42d363eb83d",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-inflight/worker-events.jsonl",
+      "sourceBytes": 1042,
+      "sourceSha256": "7ab51f4f2640b18d6dcd8b7460301f2c482d35e33c55464e9fb19a209b388703",
+      "sanitized": false,
+      "sanitizeRules": [],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "executor/process.json",
+      "bytes": 274,
+      "sha256": "6d318df5bd674daba9108868bfa322beb4b4901df2046d39bf9d14eea6e9af0f",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-inflight/worker-executor/pre_defense-2130843424855232514/attempt-1/process.json",
+      "sourceBytes": 277,
+      "sourceSha256": "3ab4103e34ba40247408df49dc3f41dae551c77eaf77d948a9112611efed5e21",
+      "sanitized": true,
+      "sanitizeRules": [
+        "user-home-path x1"
+      ],
+      "lineEndingsNormalized": null
+    },
+    {
+      "path": "executor/result.json",
+      "bytes": 789,
+      "sha256": "186675ee1d5004e4582639fa41ccaa5970fda5feb57530ffe8a630b87402ba33",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-inflight/worker-executor/pre_defense-2130843424855232514/attempt-1/result.json",
+      "sourceBytes": 933,
+      "sourceSha256": "ae0bd9e58a55d9af0b2524f880fea510822cf7c684634b386f4a165d5b910d3f",
+      "sanitized": true,
+      "sanitizeRules": [
+        "repo-absolute-path x3"
+      ],
+      "lineEndingsNormalized": null
+    },
+    {
+      "path": "drain-before-rollback.json",
+      "bytes": 2549,
+      "sha256": "8c6523c82e8471df529229f66b12fe282570c9877259df6049228a59f85d71ff",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-artifacts/drain-before-rollback.json",
+      "sourceBytes": 2689,
+      "sourceSha256": "445890172da55bf23a619611ab06225a3bf094dfaffa771c48fe56d51924f2c3",
+      "sanitized": true,
+      "sanitizeRules": [
+        "credential-value x1",
+        "repo-absolute-path x1"
+      ],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "db-start-params.json",
+      "bytes": 856,
+      "sha256": "04a26339d170645653dd1f21c4f3345ae1f23f126b6ab3fc5e84f0f969f3e175",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-artifacts/db-start-params.json",
+      "sourceBytes": 1142,
+      "sourceSha256": "5bc54dda3ced99f2fdcef575d2028fc0f718832917e471fa541fc85749607107",
+      "sanitized": true,
+      "sanitizeRules": [
+        "credential-value x2",
+        "repo-absolute-path x5"
+      ],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "db-rollback-verify.json",
+      "bytes": 1205,
+      "sha256": "c90b01a4a1735b531486cd2c13ce3181549b6ce07c1c80b9f73b573e32e234ba",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-artifacts/db-rollback-verify.json",
+      "sourceBytes": 1335,
+      "sourceSha256": "ce00566cfc06ef480f0445162bf74c0967d44810229c6060d5e4b08e82db3bf8",
+      "sanitized": true,
+      "sanitizeRules": [
+        "repo-absolute-path x2"
+      ],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "artifact-restore-summary.json",
+      "bytes": 6947,
+      "sha256": "6a7975745154f9bf135ada1a9e2b62eb7aade5b15ce0cfdbf4666c186aa8142c",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-artifacts/artifact-restore-summary.json",
+      "sourceBytes": 7272,
+      "sourceSha256": "6e3218213deac658c3b73384bb79731851b9b0845c6c0cb95ec8abf54691b812",
+      "sanitized": true,
+      "sanitizeRules": [
+        "repo-absolute-path x3"
+      ],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "artifact-manifest-source.json",
+      "bytes": 1915,
+      "sha256": "985e38a57424e168f5704a621f2148f1088a9f7debc5f6a2aacd53842865abe1",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-artifacts/manifest-source.json",
+      "sourceBytes": 2010,
+      "sourceSha256": "ed5f7a5111356624491afdddefe97691cacc2a23ea7eee95dd26f92cf5d76dc3",
+      "sanitized": true,
+      "sanitizeRules": [
+        "repo-absolute-path x1"
+      ],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "artifact-manifest-restored.json",
+      "bytes": 1921,
+      "sha256": "06953b8526fed27ca6e8bfa98b3ba37c630c64d5c332c43a3736ddf3c3cc3e12",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-artifacts/manifest-restored.json",
+      "sourceBytes": 2016,
+      "sourceSha256": "7afa194131030c23d88df5000c63cc6dc064381a0b978b020c27e50c8bad5df0",
+      "sanitized": true,
+      "sanitizeRules": [
+        "repo-absolute-path x1"
+      ],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "api-read-before-remap.json",
+      "bytes": 1242,
+      "sha256": "5284f97879881250834bc6f98f7b6dd723db35978a453f7eeb146d424edc0ec5",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-artifacts/api-read-before-remap.json",
+      "sourceBytes": 1375,
+      "sourceSha256": "811836180d91e082b8ce027c86db1a10f9b25b018a1b2867b5acffe0093af538",
+      "sanitized": true,
+      "sanitizeRules": [
+        "repo-absolute-path x2"
+      ],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "api-read-after-remap.json",
+      "bytes": 1253,
+      "sha256": "c1743fb89468bc66879fe18fad8913ee5f83b0ecc94a3f1fb06fcfb015aa88df",
+      "sourceTmpPath": "tmp/m4-final-20261210/restore-artifacts/api-read-after-remap.json",
+      "sourceBytes": 1386,
+      "sourceSha256": "73d6e7fdf261065a2716320d2651b850b37e36bee975f3667598c980384b7d29",
+      "sanitized": true,
+      "sanitizeRules": [
+        "repo-absolute-path x2"
+      ],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "walkthrough-timing.json",
+      "bytes": 2544,
+      "sha256": "6aad8d8446ba394480bc99e339b0fba7bcb4e7a52b5be7da24273acb0c70f599",
+      "sourceTmpPath": "tmp/m4-final-20261210/demo-walkthrough/walkthrough-timing.json",
+      "sourceBytes": 2650,
+      "sourceSha256": "45a805955c673ff33824941c0c3b4f1a7b534089f982bc9a204bdedef20fe0f2",
+      "sanitized": false,
+      "sanitizeRules": [],
+      "lineEndingsNormalized": "CRLF->LF"
+    },
+    {
+      "path": "outbox-anomaly.json",
+      "bytes": 2404,
+      "sha256": "fd54651310bbef00a5dd5ea19a3e7b837d0545867612ef541237004cedca683b",
+      "sourceTmpPath": "tmp/m4-final-20261210/demo-walkthrough/outbox-anomaly.json",
+      "sourceBytes": 2404,
+      "sourceSha256": "fd54651310bbef00a5dd5ea19a3e7b837d0545867612ef541237004cedca683b",
+      "sanitized": false,
+      "sanitizeRules": [],
+      "lineEndingsNormalized": null
+    },
+    {
+      "path": "topology.json",
+      "bytes": 3231,
+      "sha256": "f48cc590284c811801fc332bfcd3252fbf9e2477efed58eab5257b50bc296ebf",
+      "sourceTmpPath": "tmp/m4-final-20261210/demo-walkthrough/topology.json",
+      "sourceBytes": 4021,
+      "sourceSha256": "415b84df65ccfed7b3dd0195e8e471b95efa96e760b9688c403a2e8456f6928e",
+      "sanitized": true,
+      "sanitizeRules": [
+        "credential-value x1",
+        "python-absolute-path x2",
+        "repo-absolute-path x12"
+      ],
+      "lineEndingsNormalized": "CRLF->LF"
+    }
+  ],
+  "notArchived": [
+    {
+      "path": "tmp/m4-final-20261210/restore-artifacts/m3-schema-backup.sql",
+      "bytes": 788833,
+      "reason": "逻辑备份大文件，仅用于恢复演练，仓库内只保留恢复结论与行数摘要"
+    },
+    {
+      "path": "tmp/m4-final-20261210/secrets.json、jwt-secret.txt",
+      "bytes": null,
+      "reason": "演练凭据，按要求不归档、不改动"
+    },
+    {
+      "path": "tmp/m4-final-20261210/*/api.log、worker.log、*.err.log、load-balancer.jsonl",
+      "bytes": null,
+      "reason": "进程日志体量大且含本机路径，仅保留结论性 JSON 证据"
+    },
+    {
+      "path": "tmp/m4-final-20261210/*/state-*.json、shared-artifacts/、executor/",
+      "bytes": null,
+      "reason": "启停状态与产物二进制副本，按需现场复核，不进入仓库"
+    },
+    {
+      "path": "tmp/m4-final-20261210/scripts/*",
+      "bytes": null,
+      "reason": "演练探针脚本留在 tmp 内复用，不随文档提交"
+    }
+  ]
+}
